@@ -1,0 +1,325 @@
+/* Shared desktop surfaces and focus states */
+:root {
+  --app-bg:#f3f6f8; --surface:#fff; --elevated:#f5f8f9; --text:#1c2c36; --subtle:#586c79;
+  --edge:#dfe6e9; --selection:#e1f4ed; --brand:#086955; --hover:#edf3f4;
+  --board-bg:#e9eff2; --board-grid:#cdd8dd; --action:#087960; --focus:#0d9475;
+  --float-shadow:0 2px 5px #1d35460a,0 10px 30px #1d354607;
+  --panel:var(--surface); --bg:var(--app-bg); --ink:var(--text); --muted:var(--subtle);
+  --line:var(--edge); --border:var(--edge); --accent:var(--brand);
+}
+:root[data-theme=dark] {
+  --app-bg:#11191f; --surface:#1b262e; --elevated:#24333d; --text:#e7eff3;
+  --edge:#32444f; --subtle:#acbec9; --selection:#16483f; --brand:#71e0bf;
+  --hover:#283b45; --board-bg:#141f27; --board-grid:#283b46; --action:#08795f;
+  --focus:#6fdfbb; --float-shadow:0 4px 14px #0002;
+}
+html body.app-shell { color:var(--text); background:var(--app-bg); accent-color:var(--action); }
+html body.app-shell :is(button,summary,input,select,[tabindex]):focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+html body.app-shell button:not(:disabled) { cursor:pointer; }
+html body.app-shell button.primary:not(:disabled) { color:white; background:var(--action); border-color:var(--action); }
+html body.app-shell button.primary:not(:disabled):hover { background:#07614f; }
+html body.app-shell :is(.shell-title,.app-status,.app-rail,.left-panel,.right-panel,.workspace-config,.preview-panel) {
+  color:var(--text); background:var(--surface); border-color:var(--edge);
+}
+html body.app-shell :is(.shell-title,.app-status) { color:var(--subtle); }
+html body.app-shell .shell-title .brand strong { color:var(--text); font-size:14px; font-weight:650; }
+html body.app-shell .brand strong span { color:var(--subtle); font-size:11px; }
+html body.app-shell .device-badge {
+  background:var(--elevated); border-color:var(--edge); color:var(--subtle);
+  padding:5px 10px; border-radius:20px; cursor:pointer;
+}
+html body.app-shell .device-badge i { background:var(--subtle); }
+html body.app-shell .device-badge[data-connected=true] { background:var(--selection); color:var(--brand); }
+html body.app-shell .device-badge[data-connected=true] i { background:#1aae84; }
+html body.app-shell .app-rail { background:var(--elevated); }
+html body.app-shell :is(.app-rail,.toolbar,.header-actions,.layers-section,.preview-top,.workspace-config) button.icon-button:not(.primary) {
+  color:var(--subtle); background:transparent; border-color:transparent;
+}
+html body.app-shell :is(.app-rail,.toolbar,.header-actions,.layers-section,.preview-top,.workspace-config) button.icon-button:not(.primary):not(:disabled):hover,
+html body.app-shell #viewControls button:hover { color:var(--brand); background:var(--hover); }
+html body.app-shell .app-rail button.rail-page.current {
+  background:var(--selection); color:var(--brand); border:1px solid color-mix(in srgb,var(--brand) 16%, transparent);
+  box-shadow:none;
+}
+html body.app-shell .app-rail .nav-caption { font-size:11px; }
+html body.app-shell .app-rail .rail-group-label { color:var(--subtle); }
+html body.app-shell .app-rail .rail-tool-group { border-color:var(--edge); }
+html body.app-shell .app-rail .ui-icon { width:20px; height:20px; }
+html body.app-shell :is(.section-title h2,.preview-top strong,.task-card h2) { font-size:13px; font-weight:650; color:var(--text); }
+
+/* Tools and layers */
+html body.app-shell #designPanel section { background:var(--surface); padding:15px 10px; border-color:var(--edge); }
+html body.app-shell #designPanel .add-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:7px; }
+html body.app-shell #designPanel .add-grid button.icon-button {
+  width:100%; height:44px; color:var(--brand); background:var(--elevated); border:1px solid var(--edge); border-radius:9px;
+}
+html body.app-shell #designPanel .add-grid button.icon-button:hover { background:var(--selection); border-color:var(--brand); }
+html body.app-shell #designPanel .add-grid svg { width:20px; height:20px; }
+html body.app-shell #designPanel .layers-section { gap:9px; }
+html body.app-shell #designPanel .layers-section .hint { display:none; }
+html body.app-shell #layerCount { background:var(--selection); color:var(--brand); padding:2px 6px; border-radius:6px; }
+html body.app-shell #layers { gap:4px; scrollbar-width:thin; padding:2px; }
+html body.app-shell #layers .layer {
+  position:relative; display:grid; grid-template-columns:20px minmax(0,1fr) auto; align-items:center;
+  gap:6px; padding:6px; min-height:40px; height:40px; flex-shrink:0; color:var(--text);
+  background:transparent; border:1px solid transparent; border-radius:7px; cursor:grab;
+}
+html body.app-shell #layers .layer:hover { background:var(--hover); }
+html body.app-shell #layers .layer.active { background:var(--selection); color:var(--brand); border-color:color-mix(in srgb,var(--brand) 22%,transparent); }
+html body.app-shell #layers .symbol { width:20px; height:21px; background:transparent; }
+html[data-theme=dark] body.app-shell #layers .symbol { background:#f1f6f7; border-radius:5px; }
+html body.app-shell #layers .label { font-size:12px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+html body.app-shell #layers .kind { display:block; font-size:10px; color:var(--subtle); font-variant-numeric:tabular-nums; }
+#layers .layer.moving-layer { opacity:.45; }
+#layers [data-drop=before] { box-shadow:inset 0 2px var(--focus); }
+#layers [data-drop=after] { box-shadow:inset 0 -2px var(--focus); }
+html body.app-shell .layers-section > .row { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:2px; border-color:var(--edge); }
+html body.app-shell .layers-section > .row button.icon-button { width:100%; height:32px; padding:2px; min-width:0; }
+html body.app-shell #editSelectedObject { background:var(--elevated); color:var(--brand); border-color:var(--edge); font-size:12px; }
+html body.app-shell #editSelectedObject:hover { background:var(--selection); }
+html body.app-shell #remove:hover:not(:disabled) { color:#cd4545; background:#ee535315; }
+
+/* Canvas and playback */
+html body.app-shell .workspace { background:var(--app-bg); container-type:inline-size; }
+html body.app-shell .workspace-config { display:flex; align-items:center; min-height:44px; padding:5px 10px; gap:12px; margin:9px 10px 0; border-radius:10px; }
+html body.app-shell .workspace-config .config-item { min-width:0; color:var(--subtle); }
+html body.app-shell .workspace-config .config-item:first-child { flex:0 1 235px; }
+html body.app-shell .workspace-config .config-item:nth-child(2) { flex:none; }
+html body.app-shell #openProfileLibrary:not([hidden]) {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:4px 9px; min-height:30px;
+  min-width:max-content; width:auto; white-space:nowrap; flex-shrink:0;
+  font-size:12px; font-weight:550; border-radius:7px; color:var(--brand); border:1px solid var(--edge); background:var(--elevated);
+}
+html body.app-shell .workspace-config .config-item:has(#openProfileLibrary:not([hidden])) { min-width:max-content; flex:none; }
+html body.app-shell .config-item:has(#openProfileLibrary:not([hidden])) #configPenIcon { display:none; }
+html body.app-shell #openProfileLibrary:not([hidden]):hover { background:var(--selection); border-color:var(--brand); }
+html body.app-shell #openProfileLibrary svg { height:15px; width:15px; }
+html body.app-shell #workspacePen { flex:1; width:100%; min-width:0; max-width:none; background:var(--elevated); color:var(--text); border:1px solid var(--edge); font-size:12px; text-overflow:ellipsis; }
+html body.app-shell .toolbar { background:transparent; padding:6px 10px; gap:6px; border:0; }
+html body.app-shell .toolbar .segmented, html body.app-shell #viewControls:not([hidden]) {
+  display:inline-flex; background:var(--surface); padding:2px; align-items:center; border:1px solid var(--edge); border-radius:9px;
+}
+html body.app-shell .toolbar .segmented button.active,
+html body.app-shell .toolbar .icon-toggle:has(:checked),
+html body.app-shell #viewControls button[aria-pressed=true] { background:var(--selection); color:var(--brand); box-shadow:none; }
+html body.app-shell .toolbar .toolbar-end { margin-left:auto; gap:2px; }
+html body.app-shell #viewControls { margin-left:auto; }
+html body.app-shell #viewControls button {
+  height:28px; min-height:0; min-width:28px; display:grid; place-items:center;
+  color:var(--subtle); background:none; border:0; border-radius:6px; padding:4px; box-shadow:none;
+}
+html body.app-shell #viewControls svg { width:16px; height:16px; }
+html body.app-shell #viewControls #zoomReset { min-width:42px; font:600 11px 'Segoe UI',sans-serif; font-variant-numeric:tabular-nums; color:var(--text); }
+html body.app-shell #stage {
+  margin:0 10px 8px; border:1px solid var(--edge); border-radius:10px;
+  background:radial-gradient(circle at 1px 1px,var(--board-grid) .8px,transparent 1px) center / 16px 16px var(--board-bg);
+}
+#canvas.can-pan { cursor:grab!important; }
+#canvas.is-panning { cursor:grabbing!important; }
+html body.app-shell .preview-panel { padding:9px 14px 7px; color:var(--subtle); }
+html body.app-shell .preview-panel .preview-top { gap:6px; }
+html body.app-shell .preview-panel .preview-top .row { gap:4px; flex-shrink:0; }
+html body.app-shell .preview-panel .playback-label { display:none; }
+html body.app-shell .preview-panel :is(#penState,#strokeStep,.metrics) { color:var(--subtle); border-color:var(--edge); }
+html body.app-shell .preview-panel .metrics b { color:var(--text); font-variant-numeric:tabular-nums; }
+html body.app-shell #status:not(.error) { color:var(--brand); background:var(--selection); }
+html body.app-shell #openEfficiency { color:var(--brand); background:var(--elevated); border-color:var(--edge); }
+html body.app-shell #progress { accent-color:var(--focus); }
+
+/* Property inspector */
+html body.app-shell #workspaceSettings { overflow-anchor:none; background:var(--surface); scrollbar-width:thin; padding:0 10px 8px; }
+html body.app-shell #workspaceSettings .settings-category { margin:0; padding:9px 0 5px; border-color:var(--edge); }
+html body.app-shell #workspaceSettings .settings-category-title { margin:0 10px 3px; color:var(--subtle); font-size:11px; font-weight:500; }
+html body.app-shell #workspaceSettings :is(.workspace-fold,.workspace-speed) { margin:0; padding:0; background:var(--surface); border:0; border-radius:9px; }
+html body.app-shell #workspaceSettings :is(.workspace-fold,#speedSettings) > summary {
+  display:flex; padding:0 10px; align-items:center; gap:9px; min-height:40px; height:auto;
+  font-size:12px; font-weight:550; color:var(--text); cursor:pointer; list-style:none;
+  border:0; border-radius:8px; background:transparent;
+}
+html body.app-shell #workspaceSettings :is(.workspace-fold,#speedSettings) > summary:hover { background:var(--hover); }
+html body.app-shell #workspaceSettings :is(.workspace-fold,#speedSettings)[open] > summary { color:var(--brand); background:var(--selection); }
+html body.app-shell #workspaceSettings :is(.workspace-fold,#speedSettings) > summary::after {
+  content:""; width:6px; height:6px; border:solid var(--subtle); border-width:1.5px 1.5px 0 0;
+  transform:rotate(45deg); margin-left:auto; margin-right:3px; flex-shrink:0;
+}
+html body.app-shell #workspaceSettings :is(.workspace-fold,#speedSettings)[open] > summary::after { transform:rotate(135deg); }
+html body.app-shell #workspaceSettings summary > svg { color:var(--brand); width:17px; height:17px; flex-shrink:0; }
+html body.app-shell #workspaceSettings :is(#mountOffsetReadout,#paperSizeReadout) { margin-left:auto; color:var(--subtle); font-size:11px; font-weight:400; white-space:nowrap; }
+html body.app-shell #workspaceSettings :is(#mountPositionFold,#paperFold) > summary::after { margin-left:5px; }
+
+html body.app-shell #workspaceSettings :is(.board-label,.pen-empty) {
+  color:var(--subtle); background:var(--elevated); border-color:var(--edge);
+}
+html body.app-shell #workspaceSettings :is(.board-label b,.speed-gap-heading strong,#efficiencySeconds,.efficiency-legend,.pen-library h2) { color:var(--text); }
+html body.app-shell #workspaceSettings :is(.speed-card,.pen-library,.mount-card,.speed-advanced,.speed-gap,.speed-compare) { color:var(--text); background:var(--surface); border-color:var(--edge); }
+html body.app-shell #workspaceSettings :is(.speed-gap p,.speed-gap-heading span,.efficiency-heading span,.efficiency-advice,#extremeQuickHint,.pen-mount-reminder,.pen-parameter-summary dt,.workspace-speed-context,#liveSpeedNote,.speed-preset small) { color:var(--subtle); }
+html body.app-shell #workspaceSettings :is(.speed-preset,.extreme-quick-button,[data-live-speed]) { color:var(--text); background:var(--elevated); border-color:var(--edge); }
+html body.app-shell #workspaceSettings :is(.speed-preset,.extreme-quick-button,[data-live-speed]):is(:hover:not(:disabled),[aria-pressed=true]) { color:var(--brand); background:var(--selection); border-color:var(--brand); }
+html body.app-shell #workspaceSettings :is(.speed-preset,.extreme-quick-button) :is(strong,span,svg) { color:inherit; }
+html body.app-shell #workspaceSettings :is(.workspace-fold,#speedSettings)[open] > summary { position:sticky; top:0; z-index:2; }
+html body.app-shell #workspaceSettings :is(input,select,button,summary) { scroll-margin-top:48px; }
+html body.app-shell #workspaceSettings .board-label { display:flex; align-items:center; justify-content:space-between; padding:8px 12px; gap:8px; }
+html body.app-shell #workspaceSettings #boardDimensions { margin:0; flex:none; }
+html body.app-shell #calibrationPage .cal-art-pen { background:var(--action); border-color:#116352; }
+html body.app-shell #calibrationPage .cal-art-pen::after { background:var(--brand); }
+html body.app-shell #calibrationPage .cal-art-arrow { color:var(--brand); }
+html body.app-shell #calibrationPage .cal-art-paper { border-color:var(--edge); box-shadow:0 5px 0 #8297a429; }
+
+html body.app-shell #speedPresetRow { margin:4px 0 16px; }
+html body.app-shell .workspace-config :is(#configPenIcon,#configSpeedIcon) svg { color:var(--brand); }
+
+/* Job controls */
+html body.app-shell #taskPanel { background:var(--surface); border-color:var(--edge); padding:0; scrollbar-width:thin; max-height:53%; }
+html body.app-shell #taskPanel .task-card { padding:12px 16px 0; margin:0; border:none; border-radius:0; background:var(--surface); }
+html body.app-shell #sendModes { display:flex; gap:3px; padding:3px; margin-top:8px; border-radius:9px; background:var(--app-bg); }
+html body.app-shell #sendModes button {
+  background:none; flex:1; display:flex; justify-content:center; align-items:center; gap:6px; font-size:12px;
+  border:1px solid transparent; color:var(--subtle); padding:6px; min-height:32px; font-weight:500;
+}
+html body.app-shell #sendModes button[aria-pressed=true] { background:var(--surface); color:var(--brand); border-color:var(--edge); box-shadow:0 1px 4px #0000000d; font-weight:650; }
+html body.app-shell #sendModes svg { width:15px; height:15px; }
+html body.app-shell #taskPanel #workspaceModeHelp { display:block; color:var(--subtle); font-size:11px; line-height:1.5; margin:7px 0; }
+html body.app-shell #taskPanel .task-progress { display:flex; flex-wrap:wrap; align-items:center; gap:5px; padding:8px 10px; background:var(--elevated); margin:8px 0; }
+html body.app-shell #taskPanel #taskHeadline { flex:1 1 125px; color:var(--text); font-size:12px; }
+html body.app-shell #taskPanel #taskNext:not([hidden]) { display:inline-flex; align-items:center; gap:4px; color:var(--brand); font-weight:600; font-size:11px; min-height:26px; padding:4px 6px; background:var(--selection); border:none; }
+html body.app-shell #taskNext svg { width:14px; height:14px; }
+html body.app-shell #taskPanel :is(#taskDetail,#taskProgress) { flex-basis:100%; margin:0; }
+html body.app-shell #taskPanel .task-progress #taskDetail:empty { display:none; }
+html body.app-shell #taskPanel .machine-check { font-size:12px; line-height:1.45; margin:0; color:var(--text); }
+html body.app-shell #taskPanel .icon-action-row:has(#lanQuickStart) { background:var(--surface); box-shadow:none; padding:7px 0 12px; bottom:0; margin:0; }
+html body.app-shell #taskPanel #lanQuickStart { height:40px; margin-top:0; }
+html body.app-shell #taskPanel[data-working=false] #lanStop:disabled { display:none; }
+html body.app-shell #taskPanel[data-working=false] #lanQuickStart { grid-column:1 / -1; }
+html body.app-shell #taskPanel #lanStop:not(:disabled) { color:#fff; background:#c43c3c; border-color:#c43c3c; }
+html body.app-shell #taskPanel #lanQuickStart:disabled { background:var(--elevated); color:var(--subtle); opacity:1; border:1px solid var(--edge); }
+@media (prefers-reduced-motion:no-preference) {
+  .app-shell :is(.rail-page,.layer,.add-grid button,summary,#sendModes button,#viewControls button) { transition:background-color .13s,color .13s,border-color .13s; }
+}
+@container (max-width:515px) {
+  html body.app-shell .toolbar { gap:2px; padding:6px; }
+  html body.app-shell .toolbar :is(.icon-button,.icon-toggle,#viewControls button) { min-width:24px; width:25px; padding:2px; }
+  html body.app-shell .toolbar #viewControls #zoomReset { width:36px; min-width:36px; }
+  html body.app-shell .toolbar .toolbar-end button:last-child { display:none; }
+  html body.app-shell .preview-panel .metrics { gap:3px; flex-wrap:wrap; }
+  html body.app-shell #penState { display:none; }
+}
+@container (max-width:390px) {
+  html body.app-shell .toolbar { flex-wrap:wrap; }
+  html body.app-shell .toolbar .toolbar-end { margin-left:0; }
+  html body.app-shell .preview-top strong { display:none; }
+}
+@media(max-height:720px) {
+  html body.app-shell #workspaceSettings .settings-category { padding:5px 0 2px; }
+  html body.app-shell #workspaceSettings :is(.workspace-fold,#speedSettings) > summary { min-height:34px; }
+  html body.app-shell #taskPanel .task-card { padding:8px 12px 0; }
+  html body.app-shell #taskPanel .icon-action-row:has(#lanQuickStart) { padding:5px 0 8px; }
+}
+
+html body.app-shell #calibrationPage .cal-page-actions { background:none; }
+html body.app-shell #calibrationPage :is(#calPageStatus,#calConnect,#calAgain) { background:var(--surface); border:1px solid var(--edge); color:var(--brand); }
+html body.app-shell #calibrationPage #calConnect { background:var(--selection); font-size:12px; font-weight:600; padding:5px 9px; }
+html body.app-shell #calibrationPage :is(#calCurrentStep,#calConnection) { color:var(--subtle); font-size:12px; }
+html body.app-shell #calibrationPage .cal-confirm { color:var(--text)!important; }
+html body.app-shell #calibrationPage .cal-confirm:has(:checked) { color:var(--brand)!important; }
+html body.app-shell #calibrationPage .cal-help { background:transparent; border-color:var(--edge); }
+html body.app-shell #calibrationPage button.primary:disabled { opacity:1; color:var(--subtle); background:var(--elevated); border:1px solid var(--edge); }
+html body.app-shell #deviceForm :is(input,select)::placeholder { color:var(--subtle); }
+html body.app-shell #taskActionHint:not(.show-reason) { display:none; }
+html body.app-shell #taskActionHint.show-reason:not([hidden]) { display:block; margin:0 0 8px; color:var(--subtle); }
+@media(max-height:720px) {
+  html body.app-shell #calibrationPage .cal-panel-topline { padding-bottom:10px; }
+  html body.app-shell #calibrationPage .cal-confirm { margin:10px 0; }
+  html body.app-shell #calibrationPage .cal-page-heading p { font-size:11px; }
+}
+
+html body.app-shell .workspace-config #reachabilityInfo {
+  position:static; margin-left:auto; max-width:260px; flex:0 1 auto; min-width:0;
+  padding:4px 7px; border-radius:6px; color:#815011; background:#fff6de; border-color:#f2dfb8; font-size:11px; line-height:1.4; white-space:normal;
+}
+html[data-theme=dark] body.app-shell .workspace-config #reachabilityInfo { background:#443723; color:#ffdc99; border-color:#74603a; }
+html body.app-shell #stage { min-height:140px; }
+html[data-theme=dark] body.app-shell .device-badge[data-connected=false] { background:var(--elevated); color:var(--subtle); }
+@container (max-width:600px) {
+  html body.app-shell .workspace-config { gap:6px; padding:5px 6px; }
+  html body.app-shell .workspace-config .config-item:first-child { min-width:138px; }
+  html body.app-shell .workspace-config #reachabilityInfo { font-size:10px; max-width:180px; }
+}
+@container (max-width:470px) {
+  html body.app-shell .workspace-config { flex-wrap:wrap; }
+  html body.app-shell .workspace-config .config-item:first-child { flex:1; }
+  html body.app-shell .workspace-config #reachabilityInfo { width:100%; max-width:none; margin:0; padding:2px 5px; }
+  html body.app-shell .preview-top .row { margin-left:0; }
+}
+@media (max-width:1100px) {
+  html body.app-shell #designPanel .layers-section { padding:10px 6px; }
+  html body.app-shell #layers .layer { gap:4px; padding:5px 4px; }
+  html body.app-shell #layers .kind { display:none; }
+  html body.app-shell #layers .layer { grid-template-columns:20px minmax(0,1fr); }
+  html body.app-shell #designPanel .section-title h2 { font-size:12px; }
+  html body.app-shell #designPanel .section-title { gap:3px; }
+  html body.app-shell #designPanel .section-help { width:18px; min-width:18px; }
+  html body.app-shell #editSelectedObject { padding:7px 4px; gap:4px; }
+  html[lang^=zh] body.app-shell #editSelectedObject { white-space:nowrap; }
+  html body.app-shell #layerCount { padding:2px 4px; }
+}
+
+/* Printer setup */
+html body.app-shell :is(.devices-view,#calibrationDialog) { color:var(--text); background:var(--app-bg); }
+html body.app-shell :is(.devices-heading,.cal-page-heading) h1 { font-size:24px; color:var(--text); letter-spacing:0; font-weight:650; }
+html body.app-shell :is(.devices-heading,.cal-page-heading) .eyebrow { color:var(--brand); letter-spacing:.14em; }
+html body.app-shell #deviceHeaderActions { display:flex; align-items:center; gap:8px; }
+html body.app-shell #deviceHeaderActions #lanRefresh { display:none; }
+html body.app-shell:not([data-page=design]) .app-status .machine-refresh { display:none; }
+html body.app-shell :is(.devices-view,#calibrationPage) .status-refresh { background:var(--surface); color:var(--text); border:1px solid var(--edge); border-radius:8px; }
+html body.app-shell :is(#deviceHeaderActions,#calibrationPage) .refresh-result { color:var(--subtle); }
+html body.app-shell #deviceEmpty { max-width:850px; margin:clamp(18px,7vh,68px) auto 0; background:none; }
+html body.app-shell #deviceEmpty h2 { color:var(--text); margin:0 0 7px; letter-spacing:0; font-weight:650; font-size:22px; }
+html body.app-shell #deviceEmpty p { color:var(--subtle); font-size:13px; margin-bottom:24px; }
+#printerChoices { display:grid; width:100%; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; margin-bottom:26px; }
+html body.app-shell #printerChoices .printer-choice {
+  text-align:left; padding:15px 20px 19px; border-radius:16px; border:1px solid var(--edge); background:var(--surface);
+  display:grid; grid-template-columns:1fr auto; align-items:center; gap:5px 12px; box-shadow:var(--float-shadow); color:var(--text);
+}
+html body.app-shell #printerChoices .printer-choice:is(:hover,:focus-visible) { border-color:var(--brand); background:var(--surface); box-shadow:0 6px 20px #0b86661c; }
+#printerChoices .printer-choice > svg:first-child { grid-column:1/-1; height:clamp(115px,22vh,185px); width:100%; margin-bottom:7px; }
+#printerChoices strong { font-weight:650; font-size:17px; line-height:1.3; }
+#printerChoices small { font-size:12px; color:var(--subtle); grid-column:1; }
+#printerChoices .ui-icon { grid-row:2 / 4; grid-column:2; color:var(--brand); background:var(--selection); padding:8px; width:32px; height:32px; border-radius:50%; }
+html body.app-shell #startOffline { color:var(--brand); font-weight:550; margin-top:12px; }
+html body.app-shell :is(#deviceForm,#deviceCard) { box-shadow:var(--float-shadow); background:var(--surface); border:1px solid var(--edge); border-radius:16px; margin-top:23px; }
+html body.app-shell #deviceForm :is(h2,.connect-steps p) { color:var(--text); }
+html body.app-shell #deviceForm :is(.connect-steps small,.device-caption,.release-support,label) { color:var(--subtle); }
+html body.app-shell #deviceForm .connect-steps { padding:20px; background:var(--elevated); border-radius:12px; align-self:start; }
+html body.app-shell #deviceForm .connect-steps > div > span { background:var(--selection); color:var(--brand); font-weight:650; }
+html body.app-shell #deviceForm :is(input,select) { color:var(--text); background:var(--surface); border-color:var(--edge); }
+html body.app-shell #deviceForm :is(input,select):focus { border-color:var(--brand); }
+
+/* Calibration is a non-modal route with independently updated status and controls. */
+html body.app-shell #calibrationDialog { padding:26px clamp(20px,3.75vw,58px); }
+html body.app-shell #calibrationPage .cal-page-heading { margin-bottom:22px; }
+html body.app-shell #calibrationPage :is(.cal-step-sidebar,.cal-summary-panel,.cal-card,.cal-extras,.cal-feedback) { background:transparent; border-color:var(--edge); }
+html body.app-shell #calibrationPage :is(.cal-primary-panel,.cal-summary-card) { background:var(--surface); border:1px solid var(--edge); box-shadow:var(--float-shadow); border-radius:14px; }
+html body.app-shell #calibrationPage .cal-primary-panel { padding:20px 24px; }
+html body.app-shell #calibrationPage :is(.cal-panel-topline,.cal-coordinates,.cal-page-heading p,.cal-step-sidebar p,.cal-summary-card dt,.cal-card p,#calPaperHeight,#calNote,.cal-save-reminder,.cal-extras p) { color:var(--subtle); border-color:var(--edge); }
+html body.app-shell #calibrationPage :is(.cal-card h2,.cal-card h3,.cal-summary-card dd,.cal-summary-card h2,.cal-extras h2,#calMotion) { color:var(--text); }
+html body.app-shell #calibrationPage .cal-steps li { color:var(--text); }
+html body.app-shell #calibrationPage .cal-steps li span { color:var(--subtle); }
+html body.app-shell #calibrationPage .cal-steps li::before { background:var(--surface); color:var(--subtle); border:1px solid var(--edge); }
+html body.app-shell #calibrationPage .cal-steps li.current { background:var(--selection); color:var(--brand); }
+html body.app-shell #calibrationPage .cal-steps li.current strong { font-weight:650; }
+html body.app-shell #calibrationPage .cal-steps li:is(.current,.done)::before { background:var(--action); color:white; border-color:var(--action); }
+html body.app-shell #calibrationPage .cal-step-illustration { background:var(--elevated); }
+html body.app-shell #calibrationPage .cal-confirm { background:var(--elevated); border-color:var(--edge); color:var(--text); }
+html body.app-shell #calibrationPage .cal-confirm:has(:checked) { color:var(--brand); background:var(--selection); }
+html body.app-shell #calibrationPage .cal-confirm input { width:16px; height:16px; }
+html body.app-shell #calibrationPage :is(.cal-page-actions button,summary) { color:var(--brand); }
+html body.app-shell #calibrationPage .cal-feedback #calMotion { font-size:12px; }
+html body.app-shell #calibrationPage .cal-feedback #calNote { font-size:11px; }
+@media(max-height:720px) {
+  html body.app-shell :is(#calibrationDialog,.devices-view) { padding-top:16px; padding-bottom:16px; }
+  html body.app-shell #calibrationPage .cal-page-heading { margin-bottom:12px; }
+  html body.app-shell #calibrationPage .cal-primary-panel { padding:14px 18px; }
+  html body.app-shell #calibrationPage .cal-step-illustration { height:112px; margin:5px 0 10px; }
+  html body.app-shell #deviceEmpty { margin-top:15px; }
+  html body.app-shell #deviceForm { padding:18px; }
+}

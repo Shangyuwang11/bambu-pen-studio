@@ -63,7 +63,9 @@
     $('inspectorTitle').textContent = obj ? obj.type === 'text' ? '文字属性' : '图案属性' : '纸张布局';
     $('objectType').textContent = obj ? obj.type.toUpperCase() : 'PAPER';
     $('selectPaper').classList.toggle('primary', selected === 'paper');
-    for (const id of ['remove', 'duplicate', 'layerUp', 'layerDown']) $(id).disabled = !obj;
+    $('remove').disabled = $('duplicate').disabled = !obj;
+    $('layerUp').disabled = !obj || obj === state.objects[0];
+    $('layerDown').disabled = !obj || obj === state.objects.at(-1);
     $('undo').disabled = !history.length; $('redo').disabled = !future.length;
     if (!obj) return;
     const g = C.geometry(obj,{paths:false});
@@ -75,17 +77,85 @@
     $('lockRatio').disabled = obj.type === 'text'; if (obj.type === 'text') $('lockRatio').checked = true;
     if (obj.type === 'image') { $('imageAlgorithmHint').textContent=PenAlgorithms.describe(obj.mode,obj.brush?.style);$('traceMode').value = obj.mode; $('threshold').value = obj.threshold; $('thresholdValue').textContent = obj.threshold; $('hatchGap').value = obj.gap; $('retrace').textContent = C.traceStale(obj) ? '路径自动更新中' : '重新生成图案路径';const natural=obj.mode==='natural';$('threshold').closest('label').hidden=$('hatchGap').closest('label').hidden=natural;$('naturalObjectSummary').hidden=!natural;if(natural){const brush=PenNaturalOptions.normalize(obj.brush);$('naturalObjectSummary').textContent=(PenNaturalOptions.STYLE_LABELS?.[brush.style]||brush.style)+' · 密度 '+brush.density+'× · 预估笔宽 '+brush.strokeWidth+' mm';} }
   }
+  let movingLayer = null;
+  function clearLayerDrop() {
+    for (const el of $('layers').querySelectorAll('[data-drop]')) delete el.dataset.drop;
+  }
+  function finishLayerDrag() {
+    movingLayer?.classList.remove('moving-layer');
+    movingLayer = null;
+    clearLayerDrop();
+  }
+  function moveLayer(from, to) {
+    if (busy || from === to || from < 0 || to < 0 || Math.max(from, to) >= state.objects.length) return;
+    mutate(() => {
+      const [item] = state.objects.splice(from, 1);
+      state.objects.splice(to, 0, item);
+      selected = item.id;
+    });
+    $('layers').children[to]?.focus();
+  }
+  function bindLayer(button, id, index) {
+    button.draggable = true;
+    button.setAttribute('aria-pressed', String(id === selected));
+    button.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown Enter');
+    button.onkeydown = e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!e.repeat) editElement(id);
+      } else if (e.altKey && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        moveLayer(index, index + (e.key === 'ArrowUp' ? -1 : 1));
+      }
+    };
+    button.ondragstart = e => {
+      if (busy) { e.preventDefault(); return; }
+      movingLayer = button;
+      button.classList.add('moving-layer');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('application/x-bambu-layer', String(index));
+    };
+    const after = e => e.clientY > button.getBoundingClientRect().top + button.offsetHeight / 2;
+    button.ondragover = e => {
+      if (!movingLayer) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      clearLayerDrop();
+      if (button !== movingLayer) button.dataset.drop = after(e) ? 'after' : 'before';
+    };
+    button.ondragleave = e => { if (!button.contains(e.relatedTarget)) delete button.dataset.drop; };
+    button.ondrop = e => {
+      if (!movingLayer) return;
+      e.preventDefault();
+      const from = Array.from($('layers').children).indexOf(movingLayer);
+      finishLayerDrag();
+      moveLayer(from, index + Number(after(e)) - Number(from < index));
+    };
+    button.ondragend = finishLayerDrag;
+  }
   function renderLayers() {
+    finishLayerDrag();
     $('layers').replaceChildren(); $('layerCount').textContent = state.objects.length;
     state.objects.forEach((obj, i) => {
       const b = document.createElement('button'); b.className = 'layer' + (selected === obj.id ? ' active' : '');
       const symbol = document.createElement('span'); symbol.className = 'symbol'; if(window.PenIcons)symbol.append(PenIcons.svg(obj.type === 'text' ? 'text' : 'image'));else symbol.textContent = obj.type === 'text' ? 'T' : '⌁'; symbol.style.color = obj.color;
       const label = document.createElement('span'); label.className = 'label'; label.textContent = nameOf(obj);
       const order = document.createElement('span'); order.className = 'kind'; order.textContent = String(i + 1).padStart(2, '0');
+      bindLayer(b, obj.id, i);
       b.oncontextmenu=e=>{e.preventDefault();contextElement(obj.id,e.clientX||b.getBoundingClientRect().right,e.clientY||b.getBoundingClientRect().top);};b.ondblclick=()=>editElement(obj.id);b.append(symbol, label, order); b.onclick = () => select(obj.id); $('layers').append(b);
     });
   }
-  function select(id) { selected = id; renderLayers(); syncFields(); draw(); }
+  function select(id) {
+    selected = id;
+    Array.from($('layers').children).forEach((button, index) => {
+      const active = state.objects[index]?.id === id;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    syncFields();
+    draw();
+  }
   function rebuildMotion(){
     let profile=null;try{profile=window.PenMachineUI?.getProfile();}catch{}
     motion=PenTrajectory.preview(state,profile,connection?.position,connection?.wizard?.returnTo,result);result.segments=motion.segments;result.duration=motion.duration;
@@ -117,13 +187,48 @@
     ctx.beginPath(); points.forEach((p, i) => { const q = project(p); i ? ctx.lineTo(...q) : ctx.moveTo(...q); }); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.globalAlpha = alpha; ctx.stroke(); ctx.globalAlpha = 1; ctx.setLineDash([]);
   }
   function textAt(text, p, color = '#8b968c', size = 10, align = 'center') { const q = project(p); ctx.font = size + 'px "Segoe UI", "Microsoft YaHei", sans-serif'; ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(text, q[0], q[1]); }
+  let panX = 0, panY = 0, panStart = null, handMode = false, spaceHeld = false;
+  function syncViewport() {
+    const controls = $('viewControls');
+    if (!controls) return;
+    controls.hidden = view === 'scene';
+    $('zoomReset').textContent = Math.round(zoom * 100) + '%';
+    $('zoomOut').disabled = zoom <= .5;
+    $('zoomIn').disabled = zoom >= 4;
+    $('panView').setAttribute('aria-pressed', String(handMode));
+    canvas.classList.toggle('can-pan', handMode || spaceHeld);
+    canvas.classList.toggle('is-panning', !!panStart);
+  }
+  function resetViewport() {
+    zoom = 1;
+    panX = panY = 0;
+    handMode = spaceHeld = false;
+    panStart = null;
+    syncViewport();
+  }
+  function redrawView() {
+    if (!wheelFrame) wheelFrame = requestAnimationFrame(() => {
+      wheelFrame = 0;
+      syncViewport();
+      draw();
+    });
+  }
+  function zoomBy(factor, x = screenW / 2, y = screenH / 2) {
+    if (drag || panStart || view === 'scene') return;
+    const next = C.clamp(zoom * factor, .5, 4);
+    const ratio = next / zoom;
+    panX = panX * ratio + (x - screenW / 2) * (1 - ratio);
+    panY = panY * ratio + (y - screenH / 2) * (1 - ratio);
+    zoom = next;
+    redrawView();
+  }
   function setMatrix() {
     if (drag) return;
     const p = state.paper, bed = C.board(state), minX = Math.min(-14, p.x - 12), minY = Math.min(-15, p.y - 10), maxX = Math.max(bed.w + 14, p.x + p.w + 12), maxY = Math.max(bed.h + 19, p.y + p.h + 15);
     const a = view === 'top' ? 1 : .94, b = view === 'top' ? 0 : .17, c = view === 'top' ? 0 : -.37, d = view === 'top' ? 1 : .73;
     const corners = [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]].map(([x, y]) => [a * x + c * y, b * x + d * y]);
-    const bb = C.bounds([corners]), scale = Math.min((screenW - 60) / bb.w, (screenH - 68) / bb.h) * zoom;
-    matrix = new DOMMatrix([a * scale, b * scale, c * scale, d * scale, screenW / 2 - (bb.x + bb.w / 2) * scale, screenH / 2 - (bb.y + bb.h / 2) * scale]); inverse = matrix.inverse();
+    const bb = C.bounds([corners]), scale = Math.min(Math.max(1, screenW - 38) / bb.w, Math.max(1, screenH - 36) / bb.h) * zoom;
+    matrix = new DOMMatrix([a * scale, b * scale, c * scale, d * scale, screenW / 2 + panX - (bb.x + bb.w / 2) * scale, screenH / 2 + panY - (bb.y + bb.h / 2) * scale]); inverse = matrix.inverse();
   }
   function pointInObject(p, obj) {
     const g = C.geometry(obj,{paths:false}), cx = state.paper.x + obj.x + g.w / 2, cy = state.paper.y + obj.y + g.h / 2, rad = -obj.rotation * Math.PI / 180;
@@ -136,7 +241,7 @@
     const dpr = window.devicePixelRatio || 1; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, screenW, screenH); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; setMatrix();
     const scale = Math.hypot(matrix.a, matrix.b), p = state.paper, bed = C.board(state), W = bed.w, H = bed.h;
     ctx.shadowColor = '#25342830'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 14;
-    const plate=PenAlignment.plate(state.machine);polygon(plate.points, state.machine.plate === 'textured' ? '#7b7463' : '#69736b', '#606a63'); ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    const plate=PenAlignment.plate(state.machine);polygon(plate.points, state.machine.plate === 'textured' ? '#796f5e' : '#48565d', '#415158'); ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
     for(const hole of plate.holes)polygon(hole,'#e9eee5','#606a63',.5);
     if (view === 'tilt') {
       polygon([[0, H], [W, H], [W, H+3], [0, H+3]], '#454f47', null);
@@ -145,10 +250,15 @@
     const alignment=PenAlignment.settings(state),gridStep=alignment.spacing;
     for (let x = gridStep; x < W; x += gridStep) polyline([[x, 0], [x, H]], '#9da79b', .5, [], .3);
     for (let y = gridStep; y < H; y += gridStep) polyline([[0, y], [W, y]], '#9da79b', .5, [], .3);
-    const tick = Math.max(W, H) > 300 ? 50 : 30;
-    for (let i = 0; i < W-10; i += tick) textAt(i, [i, -5]); textAt(W, [W,-5]);
-    for (let i = 0; i < H-10; i += tick) textAt(i, [-7, i+1], '#8b968c', 10, 'right'); textAt(H, [-7,H+1], '#8b968c',10,'right');
-    textAt('X / mm →', [W-22, -12], '#7e897e', 9); textAt(W+' × '+H+' mm', [W/2, H+13], '#7a857a', 10);
+    const axis = document.documentElement.dataset.theme === 'dark' ? '#acbec9' : '#516570';
+    const tick = Math.max(W, H) > 300 ? 50 : scale < .95 ? 60 : 30;
+    // Keep the rulers clear of the plate tabs even when zoomed out.
+    const top = -6 - 5/scale, left = -3 - 4/scale;
+    for (let i = 0; i < W-22/scale; i += tick) textAt(i, [i, top], axis);
+    textAt(W, [W,top], axis);
+    for (let i = 0; i < H-15/scale; i += tick) textAt(i, [left, i+1], axis, 10, 'right');
+    textAt(H, [left,H+1], axis,10,'right');
+    textAt(W+' × '+H+' mm', [W/2, H+9+12/scale], axis);
     const backing=PenBacking.resolve(state);
     if(backing){polygon(rectPoints(backing.base),backing.paperColor,'#d4decb',.6);for(const path of backing.paths)polyline(path,backing.inkColor,backing.width*scale);}
     else if(state.alignment&&alignment.visible&&!state.alignmentReturn){
@@ -163,7 +273,7 @@
     const safe = state.safe; if (safe.w > 0 && safe.h > 0) polygon(rectPoints(safe), null, '#bfaa77', .8, [5, 4]);
     const lineWidth = Math.max(.7, state.pen.width * scale);
     for (const path of result.paths) {if(previewActive&&path.render)continue;polyline(path.points,path.color,path.render?path.render.width*scale:lineWidth,[],path.render?path.render.opacity:previewActive?.12:1);}
-    if ($('showTravel').checked && !previewActive && !drag) for (let i = 1; i < result.paths.length; i++) polyline([result.paths[i - 1].points.at(-1), result.paths[i].points[0]], '#c89a55', .8, [3, 4], .65);
+    if ($('showTravel').checked && !previewActive && !drag?.moved) for (let i = 1; i < result.paths.length; i++) polyline([result.paths[i - 1].points.at(-1), result.paths[i].points[0]], '#c89a55', .8, [3, 4], .65);
     if (previewActive) drawSimulation(lineWidth);
     // Missing glyphs are UI-only placeholders. They never enter exported paths.
     for (const obj of state.objects) {
@@ -216,7 +326,8 @@
       const labels = { up: '抬笔', down: '落笔', travel: '空移', draw: '书写' }; $('penState').textContent = (elapsed >= result.duration ? '预演完成' : labels[active.kind]) + ' · ' + Math.floor(elapsed) + ' / ' + Math.ceil(result.duration) + ' s';
     }
   }
-  function resizeCanvas() { const rect = $('stage').getBoundingClientRect(); screenW = rect.width; screenH = rect.height; canvas.width = Math.round(screenW * (devicePixelRatio || 1)); canvas.height = Math.round(screenH * (devicePixelRatio || 1)); draw(); }
+  new MutationObserver(() => { if (result) draw(); }).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  function resizeCanvas() { const stage = $('stage'); screenW = stage.clientWidth; screenH = stage.clientHeight; canvas.width = Math.round(screenW * (devicePixelRatio || 1)); canvas.height = Math.round(screenH * (devicePixelRatio || 1)); draw(); }
   // Drawing updates layout-dependent labels. Defer that work out of the
   // observer delivery cycle so localized labels cannot trigger a resize loop.
   let resizeFrame=0;
@@ -228,7 +339,16 @@
   let dragFrame=0,wheelFrame=0;
   function previewDrag(){dragFrame=0;if(!drag)return;result=C.plan({...state,pen:{...state.pen,optimization:'off'}},designOptions());draw();}
   canvas.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || busy) return; stop(true);clearTimeout(imageUpdateTimer);
+    if (drag || panStart || busy) return;
+    if (e.button === 1 || (e.button === 0 && (handMode || spaceHeld))) {
+      e.preventDefault();
+      panStart = {x: e.clientX - panX, y: e.clientY - panY, pointerId: e.pointerId};
+      canvas.setPointerCapture(e.pointerId);
+      syncViewport();
+      return;
+    }
+    if (e.button !== 0) return;
+    stop(true);
     const screen = eventPoint(e), point = unproject(screen), handleHit = handles.find(h => C.distance(h.point, screen) < 12);
     let kind = handleHit?.kind;
     if (!kind) {
@@ -237,11 +357,29 @@
       if (hit) { selected = hit.id; kind = 'move'; } else { selected = 'paper'; kind = 'paperMove'; }
     }
     if (kind === 'paperMove' && !(point[0] >= state.paper.x && point[0] <= state.paper.x + state.paper.w && point[1] >= state.paper.y && point[1] <= state.paper.y + state.paper.h)) { select('paper'); return; }
-    checkpoint(); drag = { kind, start: point, obj: current() ? clone(current()) : null, paper: clone(state.paper), geometry: current() ? C.geometry(current(),{paths:false}) : null };
-    canvas.setPointerCapture(e.pointerId); renderLayers(); syncFields(); draw();
+    drag = { kind, screen, start: point, pointerId: e.pointerId, moved: false };
+    canvas.setPointerCapture(e.pointerId); select(selected);
   });
   canvas.addEventListener('pointermove', e => {
+    if (panStart) {
+      if (panStart.pointerId === e.pointerId) {
+        panX = e.clientX - panStart.x;
+        panY = e.clientY - panStart.y;
+        redrawView();
+      }
+      return;
+    }
     if (!drag) { const p = eventPoint(e); canvas.style.cursor = handles.some(h => C.distance(h.point, p) < 12) ? 'nwse-resize' : 'default'; return; }
+    if (e.pointerId !== drag.pointerId) return;
+    if (!drag.moved) {
+      if (C.distance(eventPoint(e), drag.screen) < 3) return;
+      clearTimeout(imageUpdateTimer);
+      checkpoint();
+      drag.moved = true;
+      drag.obj = current() ? clone(current()) : null;
+      drag.paper = clone(state.paper);
+      drag.geometry = current() ? C.geometry(current(), {paths:false}) : null;
+    }
     const p = unproject(eventPoint(e)), dx = p[0] - drag.start[0], dy = p[1] - drag.start[1], snap = v => $('snap').checked ? Math.round(v) : C.round(v), o = current();
     if (drag.kind === 'paperMove') { const a=PenAlignment.settings(state),paperSnap=v=>a.snap?C.round(Math.round(v/a.spacing)*a.spacing):snap(v);state.paper.x = C.clamp(paperSnap(drag.paper.x + dx), -420, 420); state.paper.y = C.clamp(paperSnap(drag.paper.y + dy), -420, 420); }
     else if (drag.kind === 'paperResize') { state.paper.w = C.clamp(snap(drag.paper.w + dx), 10, 420); state.paper.h = C.clamp(snap(drag.paper.h + dy), 10, 420); }
@@ -261,14 +399,43 @@
     }
     if(!dragFrame)dragFrame=requestAnimationFrame(previewDrag);
   });
-  const endDrag = () => { if (drag) {cancelAnimationFrame(dragFrame);dragFrame=0;drag = null; refresh(); } };
-  canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
-  canvas.addEventListener('wheel', e => { e.preventDefault(); zoom = C.clamp(zoom * (e.deltaY > 0 ? .91 : 1.1), .5, 3);if(!wheelFrame)wheelFrame=requestAnimationFrame(()=>{wheelFrame=0;draw();}); }, { passive: false });
-  $('fit').onclick = () => { zoom = 1;scene.reset();draw(); };
-  function setView(v) { view = v;for(const [id,mode] of [['topView','top'],['tiltView','tilt'],['sceneView','scene']]){$(id).classList.toggle('active',v===mode);$(id).setAttribute('aria-pressed',String(v===mode));}canvas.hidden=v==='scene';for(const id of ['sceneCanvas','sceneControls','sceneHud'])$(id).hidden=v!=='scene';$('stage').classList.toggle('is-3d',v==='scene');document.querySelector('.stage-guide').textContent=v==='scene'?'拖动旋转视角 · 滚轮缩放 · 双击复位 · 此处不移动机器':'拖动定位 · 角点缩放 · 顶点旋转 · 滚轮缩放';draw(); }
+  function endDrag(e) {
+    if (panStart && (e.pointerId == null || e.pointerId === panStart.pointerId)) {
+      panStart = null;
+      syncViewport();
+    }
+    if (!drag || (e.pointerId != null && drag.pointerId !== e.pointerId)) return;
+    cancelAnimationFrame(dragFrame);
+    dragFrame = 0;
+    const moved = drag.moved;
+    drag = null;
+    if (moved) refresh();
+  }
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, endDrag);
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (e.deltaY) zoomBy(e.deltaY > 0 ? 1 / 1.1 : 1.1, ...eventPoint(e));
+  }, { passive: false });
+  canvas.addEventListener('dblclick', e => {
+    if (handMode || spaceHeld || busy || !current()) return;
+    if (pointInObject(unproject(eventPoint(e)), current())) editElement(selected);
+  });
+  $('fit').onclick = () => { resetViewport(); scene.reset(); draw(); };
+  function bindViewControls() {
+    $('zoomOut').onclick = () => zoomBy(1 / 1.25);
+    $('zoomIn').onclick = () => zoomBy(1.25);
+    $('zoomReset').onclick = () => { resetViewport(); draw(); };
+    $('panView').onclick = () => { handMode = !handMode; syncViewport(); };
+    syncViewport();
+  }
+  window.addEventListener('keyup', e => {
+    if (e.code === 'Space' && spaceHeld) { spaceHeld = false; syncViewport(); }
+  });
+  window.addEventListener('blur', e => { spaceHeld = false; endDrag(e); syncViewport(); });
+  function setView(v) { view = v; resetViewport();for(const [id,mode] of [['topView','top'],['tiltView','tilt'],['sceneView','scene']]){$(id).classList.toggle('active',v===mode);$(id).setAttribute('aria-pressed',String(v===mode));}canvas.hidden=v==='scene';for(const id of ['sceneCanvas','sceneControls','sceneHud'])$(id).hidden=v!=='scene';$('stage').classList.toggle('is-3d',v==='scene');document.querySelector('.stage-guide').textContent=v==='scene'?'拖动旋转视角 · 滚轮缩放 · 双击复位 · 此处不移动机器':'拖动定位 · 角点缩放 · 顶点旋转 · 滚轮缩放';draw(); }
   $('topView').onclick = () => setView('top'); $('tiltView').onclick = () => setView('tilt'); $('showTravel').onchange = draw;$('sceneView').onclick=()=>setView('scene');$('resetCamera').onclick=()=>scene.reset();$('showHolder').onchange=draw;$('exaggerateLift').onchange=draw;
   function resetSafe() { state.safe = { x: 5, y: 5, w: state.machine.w-10, h: state.machine.h-10 }; }
-  $('printerModel').onchange = () => { const model = $('printerModel').value; mutate(() => { const preset = C.profiles[model]; state.machine = { model, w: model==='custom'?state.machine.w:preset.w, h:model==='custom'?state.machine.h:preset.h, plate:state.machine.plate }; resetSafe(); }); zoom=1;draw();toast('已切换设计配置；纸张与内容位置保留，可写区已重置，需重新检查'); };
+  $('printerModel').onchange = () => { const model = $('printerModel').value; mutate(() => { const preset = C.profiles[model]; state.machine = { model, w: model==='custom'?state.machine.w:preset.w, h:model==='custom'?state.machine.h:preset.h, plate:state.machine.plate }; resetSafe(); }); resetViewport();draw();toast('已切换设计配置；纸张与内容位置保留，可写区已重置，需重新检查'); };
   numeric('bedW',null,v=>{if(state.machine.model!=='custom')throw Error('请先选择自定义画板');state.machine.w=v;resetSafe();});
   numeric('bedH',null,v=>{if(state.machine.model!=='custom')throw Error('请先选择自定义画板');state.machine.h=v;resetSafe();});
   $('plateType').onchange=()=>mutate(()=>{state.machine.plate=$('plateType').value;});
@@ -311,13 +478,23 @@
   function remove() { if (!current()) return; mutate(() => { state.objects = state.objects.filter(o => o.id !== selected); selected = state.objects.at(-1)?.id || 'paper'; }); }
   function duplicate() { const o = current(); if (!o) return; const copy = clone(o); copy.id = C.uid(); copy.x = C.clamp(copy.x + 4, -500, 500); copy.y = C.clamp(copy.y + 4, -500, 500); add(copy); }
   $('remove').onclick = remove; $('duplicate').onclick = duplicate;
-  function reorder(delta) { const index = state.objects.findIndex(o => o.id === selected), next = index + delta; if (index < 0 || next < 0 || next >= state.objects.length) return; mutate(() => { const [o] = state.objects.splice(index, 1); state.objects.splice(next, 0, o); }); }
+  function reorder(delta) {
+    const index = state.objects.findIndex(o => o.id === selected);
+    moveLayer(index, index + delta);
+  }
   $('layerUp').onclick = () => reorder(-1); $('layerDown').onclick = () => reorder(1);
   function undo(redo = false) { const from = redo ? future : history, to = redo ? history : future; if (!from.length) return; to.push(snapshot()); state = JSON.parse(from.pop()); if (!current()) selected = state.objects[0]?.id || 'paper'; refresh(); }
   $('undo').onclick = () => undo(); $('redo').onclick = () => undo(true);
   document.addEventListener('keydown', e => {
+    if (document.body.dataset.page !== 'design' || drag || panStart || e.defaultPrevented || e.isComposing || document.activeElement.isContentEditable) return;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) || document.querySelector('dialog[open]') || document.getElementById('objectContextMenu')?.hidden===false || busy) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(e.shiftKey); }
+    if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && view !== 'scene' && !e.target.closest?.('button,a,[role="button"]')) {
+      e.preventDefault();
+      if (!e.repeat) { spaceHeld = true; syncViewport(); }
+    } else if (e.key === 'Escape' && handMode) {
+      handMode = false;
+      syncViewport();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(e.shiftKey); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicate(); }
     else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(); }
     else if (e.key.startsWith('Arrow')) { const o = current(); if (!o) return; e.preventDefault(); const amount = e.shiftKey ? 5 : 1; mutate(() => { if (e.key === 'ArrowLeft') o.x -= amount; if (e.key === 'ArrowRight') o.x += amount; if (e.key === 'ArrowUp') o.y -= amount; if (e.key === 'ArrowDown') o.y += amount; o.x = C.clamp(o.x, -500, 500); o.y = C.clamp(o.y, -500, 500); }); }
@@ -359,9 +536,9 @@
     }});
   }
   $('importImage').onclick = () => $('imageFile').click(); $('imageFile').onchange = () => { importFiles([...$('imageFile').files]); $('imageFile').value = ''; };
-  $('stage').addEventListener('dragover', e => { e.preventDefault(); if (!busy) $('stage').classList.add('drag-over'); });
+  $('stage').addEventListener('dragover', e => { e.preventDefault(); if (!busy && e.dataTransfer.types.includes('Files')) $('stage').classList.add('drag-over'); });
   $('stage').addEventListener('dragleave', e => { if (!$('stage').contains(e.relatedTarget)) $('stage').classList.remove('drag-over'); });
-  $('stage').addEventListener('drop', e => { e.preventDefault(); $('stage').classList.remove('drag-over'); if (!busy) importFiles([...e.dataTransfer.files], unproject(eventPoint(e))); });
+  $('stage').addEventListener('drop', e => { e.preventDefault(); $('stage').classList.remove('drag-over'); if (!busy && e.dataTransfer.files.length) importFiles([...e.dataTransfer.files], view === 'scene' ? undefined : unproject(eventPoint(e))); });
   document.addEventListener('dragover', e => e.preventDefault()); document.addEventListener('drop', e => e.preventDefault());
   $('threshold').oninput = () => { $('thresholdValue').textContent = $('threshold').value; };
   $('threshold').onchange=()=>{const o=current();if(o?.type==='image')mutate(()=>{o.threshold=Number($('threshold').value);});};
@@ -396,7 +573,7 @@
   $('openProject').onclick = () => $('projectFile').click();
   $('projectFile').onchange = async () => {
     const file = $('projectFile').files[0]; $('projectFile').value = ''; if (!file) return;
-    await runBusy(async()=>{if (file.size > 30000000) throw Error('作品文件请小于 30 MB'); const loaded = C.validateProject(JSON.parse(await file.text())); checkpoint(); state = loaded; selected = state.objects[0]?.id || 'paper'; zoom = 1; refresh(); toast('作品已打开，可撤销返回上一份');});
+    await runBusy(async()=>{if (file.size > 30000000) throw Error('作品文件请小于 30 MB'); const loaded = C.validateProject(JSON.parse(await file.text())); checkpoint(); state = loaded; selected = state.objects[0]?.id || 'paper'; resetViewport(); refresh(); toast('作品已打开，可撤销返回上一份');});
   };
   $('exportSvg').onclick = async () => { try { await ensureImagePaths(); download('纸上笔迹.svg', C.toSVG(state,designOptions()), 'image/svg+xml'); toast('已导出毫米单位 SVG；用于矢量软件，不能直接在打印机上运行'); } catch (e) { fault(e);toast(e.message); } };
   $('exportPlan').onclick = async () => {
@@ -407,7 +584,7 @@
   $('help').onclick = () => $('helpDialog').showModal(); $('closeHelp').onclick = () => $('helpDialog').close();
   // Read-only test access, also useful when developing the next hardware stage.
   function setPenSettings(settings) { const next=C.validateProject({...state,pen:{...state.pen,...settings}}).pen;mutate(()=>{state.pen=next;});return clone(state.pen); }
-  function replaceProject(next){const validated=C.validateProject(next);mutate(()=>{state=validated;selected=state.objects[0]?.id||'paper';zoom=1;});}
+  function replaceProject(next){const validated=C.validateProject(next);mutate(()=>{state=validated;selected=state.objects[0]?.id||'paper';resetViewport();});}
   function setAlignment(next){const a=PenAlignment.normalize(next,state.machine);mutate(()=>{state.alignment=a;});}
   function setPaper(paper){const next=C.validateProject({...state,paper:{...state.paper,...paper}}).paper;mutate(()=>{state.paper=next;selected='paper';});}
   function upsertFrame(frame,existing){const index=state.objects.findIndex(o=>o.id===frame.id);if(existing&&(index<0||!state.objects[index].frame))throw Error('边框已变化，请重新选择');const objects=existing?state.objects.map(o=>o.id===frame.id?frame:o):[...state.objects,frame];const next=C.validateProject({...state,objects});mutate(()=>{state=next;selected=frame.id;});}
@@ -415,7 +592,7 @@
   function getDesignErrors(profile){const key=JSON.stringify(profile);if(!validationCache||validationCache.plan!==result||validationCache.key!==key)validationCache={plan:result,key,errors:PenMachine.projectDesign(state,profile,result).errors};return validationCache.errors.slice();}
   function getSettings(){return clone({machine:state.machine,paper:state.paper,pen:state.pen,safe:state.safe});}
   function getObjectInfo(id){const o=state.objects.find(o=>o.id===id);return o?{id:o.id,type:o.type,name:o.name}:null;}
-  window.PenStudio = { getSettings,getDesignErrors,getObjectInfo, editElement,upsertFrame, replaceProject,setAlignment,setPaper,ensureImagePaths,getImagePathStatus:()=>({pending:!!imageUpdatePromise,error:imageUpdateError}), getState: () => clone(state), setPenSettings, getPlan: () => ({ ...result, badIds: [...result.badIds] }), importFiles, project: point => project(point), getMotion:()=>motion, getPlayback:()=>({elapsed,playing,view,active:previewActive}), getScene:()=>scene, getSelected: () => selected, getHandles:()=>clone(handles) };
+  window.PenStudio = { bindViewControls,getSettings,getDesignErrors,getObjectInfo, editElement,upsertFrame, replaceProject,setAlignment,setPaper,ensureImagePaths,getImagePathStatus:()=>({pending:!!imageUpdatePromise,error:imageUpdateError}), getState: () => clone(state), setPenSettings, getPlan: () => ({ ...result, badIds: [...result.badIds] }), importFiles, project: point => project(point), getMotion:()=>motion, getPlayback:()=>({elapsed,playing,view,active:previewActive}), getScene:()=>scene, getSelected: () => selected, getHandles:()=>clone(handles) };
   function paramsChanged(){if(!result||drag)return;let profile=null;try{profile=window.PenMachineUI?.getProfile();}catch{}const key=JSON.stringify({profile,position:connection?.position,park:connection?.wizard?.returnTo});if(key===motionKey)return;stop(true);result=C.plan(state,designOptions());rebuildMotion();updateMetrics(false);syncFields();draw();}
   window.addEventListener('penmachinechange',paramsChanged);window.addEventListener('penconnection',e=>{if(!e.detail.busy){connection=e.detail;paramsChanged();}});
   refresh(); resizeCanvas();

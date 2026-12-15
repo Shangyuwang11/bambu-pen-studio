@@ -1,6 +1,6 @@
 'use strict';
 // Implicit FTPS, verified printer certificate; no print-start commands.
-const tls=require('node:tls'),crypto=require('node:crypto');
+const tls=require('node:tls'),crypto=require('node:crypto'),{connectionError}=require('./printer-policy.cjs');
 class Ftps {
  constructor(options){this.options=options;this.queue=[];this.waiters=[];this.text='';this.multi=null;this.failure=null;}
  async connect(){
@@ -10,7 +10,7 @@ class Ftps {
   this.socket.on('data',b=>{this.text+=b.toString();if(this.text.length>65536){this.socket.destroy(Error('FTPS reply too large'));return;}let n;while((n=this.text.indexOf('\r\n'))>=0){const l=this.text.slice(0,n);this.text=this.text.slice(n+2);this.line(l);}});
   this.expect(await this.next(),[220]);return this;
  }
- fail(e){this.failure=e;for(const w of this.waiters.splice(0)){clearTimeout(w.timer);w.reject(e);}}
+ fail(e){if(this.failure)return;e=connectionError(e);this.failure=e;for(const w of this.waiters.splice(0)){clearTimeout(w.timer);w.reject(e);}}
  line(line){const m=/^(\d{3})([ -])(.*)$/.exec(line);if(this.multi){if(m&&m[1]===this.multi&&m[2]===' '){this.multi=null;this.push({code:+m[1],text:line});}return;}if(!m)return;if(m[2]==='-'){this.multi=m[1];return;}this.push({code:+m[1],text:line});}
  push(r){const w=this.waiters.shift();if(w){clearTimeout(w.timer);w.resolve(r);}else this.queue.push(r);}
  next(){if(this.queue.length)return Promise.resolve(this.queue.shift());if(this.failure)return Promise.reject(this.failure);return new Promise((resolve,reject)=>{const w={resolve,reject,timer:setTimeout(()=>{this.waiters=this.waiters.filter(v=>v!==w);reject(Error('FTPS reply timed out'));},20000)};this.waiters.push(w);});}
@@ -29,7 +29,7 @@ class Ftps {
   ended.catch(()=>{});
   const secure=new Promise((resolve,reject)=>{data.once('secureConnect',resolve);data.once('error',reject);});secure.catch(()=>{});
   data.setTimeout(20000,()=>data.destroy(Error('FTPS data timed out')));
-  try{await this.command(command,[125,150]);await secure;if(upload)data.end(upload);await ended;this.expect(await this.next(),[226,250]);return Buffer.concat(chunks);}catch(e){throw Error(command.split(' ')[0]+': '+e.message);}finally{data.destroy();}
+  try{await this.command(command,[125,150]);await secure;if(upload)data.end(upload);await ended;this.expect(await this.next(),[226,250]);return Buffer.concat(chunks);}catch(e){if(e.code==='ERR_TLS_CERT_ALTNAME_INVALID')throw connectionError(e);throw Error(command.split(' ')[0]+': '+e.message);}finally{data.destroy();}
  }
  static filename(name){if(typeof name!=='string'||!/^a1pen_[a-z0-9_-]{1,70}\.(gcode|txt|gcode\.3mf)$/.test(name))throw Error('Only generated a1pen_ files are allowed');return name;}
  async uploadVerified(name,buffer){Ftps.filename(name);if(!Buffer.isBuffer(buffer)||buffer.length>8*1024*1024)throw Error('Upload must be a buffer under 8 MB');const remote='/'+name;await this.transfer('STOR '+remote,buffer);const readback=await this.transfer('RETR '+remote);if(!buffer.equals(readback))throw Error('Uploaded file readback mismatch');return{filename:remote,bytes:buffer.length,sha256:crypto.createHash('sha256').update(readback).digest('hex'),readbackVerified:true};}

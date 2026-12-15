@@ -1,4 +1,4 @@
-Bambu Pen — machine support (source updated 2026-10-16)
+Bambu Pen — machine support (source reviewed 2026-12-14)
 
 Model      Project ID   Hardware  XY travel    Z limit   Pen lift cap
 A1 mini    N1           AP05      180 x 180    180 mm    30 mm/s
@@ -35,6 +35,27 @@ Automatic bed leveling, heating, extrusion and ordinary slicer startup/end
 templates are not inserted into drawing files. Explicit bare-nozzle homing
 remains part of the calibration wizard. Printer developer/LAN permissions are
 still required by firmware; this adaptation does not bypass authentication.
+
+A1 series compatibility review, 2026-12-14
+
+The official China download pages list 01.09.00.00 for both machines. The
+notes describe an idle heartbeat interval of up to ten seconds in Farm
+Manager. Bambu Pen allows for that interval on the idle dashboard. Manual
+refresh, homing and file startup still request live status. The app neither
+queries a firmware version during pairing nor updates the printer.
+
+Read-only or abnormal media blocks full-file writes. Check the printer and
+refresh its status. Streaming is available if motion checks pass. A reported
+FINISH without verified 100% progress cannot confirm the planned end position.
+These changes have simulated coverage only. No new hardware revision or
+firmware build was physically tested in this review.
+
+https://bambulab.cn/zh-cn/a1/tech-specs
+https://bambulab.cn/zh-cn/a1-mini/tech-specs
+https://bambulab.cn/zh-cn/support/firmware-download/a1
+https://bambulab.cn/zh-cn/support/firmware-download/a1-mini
+https://github.com/bambulab/BambuStudio/blob/master/src/slic3r/GUI/DeviceManager.cpp
+https://github.com/bambulab/BambuStudio/blob/master/src/slic3r/GUI/DeviceCore/DevStorage.h
 
 Sources, pinned on 2026-10-13:
 https://github.com/bambulab/BambuStudio/tree/47a13eeb1d9af65ef2371e361c856e21d4f6ca72/resources/printers

@@ -30,7 +30,8 @@ async function openEditor(){await page.evaluate(()=>PenNativeShell.go('devices')
  await openEditor();await page.waitForFunction(()=>document.querySelector('#lanCode').value.length===8);
  await page.locator('#lanIP').fill('192.168.240.11');assert.equal(await page.locator('#lanCode').inputValue(),pair.accessCode);
  await page.locator('#lanSerial').fill('OTHERPRINTER1');assert.equal(await page.locator('#lanCode').inputValue(),'');assert.equal(await page.locator('#devicePairForm').evaluate(n=>n.checkValidity()),false);
- await page.waitForTimeout(3200);assert(!/已保存|Saved/.test(await page.locator('#lanCode').getAttribute('placeholder')));
+ await page.locator('#lanIP').fill('');await page.locator('#lanSerial').fill('');await page.locator('#lanCode').focus();
+ await page.waitForTimeout(3200);assert.equal(await page.locator('#lanIP').inputValue(),'');assert.equal(await page.locator('#lanSerial').inputValue(),'');assert(!/已保存|Saved/.test(await page.locator('#lanCode').getAttribute('placeholder')));
  await page.locator('#deviceCancel').click();await openEditor();await page.waitForFunction(()=>document.querySelector('#lanCode').value.length===8);
  await page.evaluate(()=>PenI18n.setLanguage('en'));await page.waitForFunction(()=>document.querySelector('#deviceFormNote').textContent.includes('Access code saved'));
  await page.locator('#deviceCancel').click();assert.equal(await page.locator('#lanCode').inputValue(),'');

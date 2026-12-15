@@ -3,6 +3,37 @@ const tls=require('node:tls'),crypto=require('node:crypto'),{EventEmitter}=requi
 const utf=s=>{const b=Buffer.from(s),n=Buffer.alloc(2);if(b.length>65535)throw Error('MQTT string too large');n.writeUInt16BE(b.length);return Buffer.concat([n,b]);};
 function packet(h,b){let n=b.length,l=[];do{let d=n%128;n=Math.floor(n/128);if(n)d|=128;l.push(d);}while(n);return Buffer.concat([Buffer.from([h,...l]),b]);}
 const KEYS=['gcode_state','gcode_file','subtask_name','home_flag','print_error','nozzle_temper','nozzle_target_temper','bed_temper','bed_target_temper','mc_percent','mc_remaining_time','mc_print_line_number','stg_cur','wifi_signal','sdcard','fun','spd_mag','spd_lvl'];
+// Bambu Studio DeviceManager::parse_home_flag and DevStorage::SdcardState.
+// Bits 8..9 describe the card, independently of the low XYZ bits. Some reports
+// only contain the legacy presence boolean. A delta is not an all-clear.
+function updateStorage(state,v){
+ const hasCard=Object.hasOwn(v,'sdcard'),hasFlag=Number.isInteger(v.home_flag);
+ if(!hasCard&&!hasFlag){
+  if(v.msg===0){delete state.sdcard;delete state.sdcardState;}
+  return false;
+ }
+ const bits=hasFlag?(v.home_flag>>>8)&3:null;
+ let status;
+ if(hasCard&&v.sdcard!==true)status=v.sdcard===false?'missing':'unknown';
+ else if(bits===2||bits===3)status=bits===2?'abnormal':'readonly';
+ else if(bits===1)status='ready';
+ // A report containing just XYZ bits and the legacy boolean has no other
+ // device flags. A packed status word with zero card bits means removal.
+ else if(bits===0&&(!hasCard||(v.home_flag&~7)!==0))status='missing';
+ else if(v.msg!==0&&Policy.storageWarning(state))status=state.sdcardState;
+ else status='ready';
+ state.sdcardState=status;
+ state.sdcard=status!=='missing'&&status!=='unknown';
+ return true;
+}
+function normalizeProgress(v){
+ // Both wire types occur. Convert only fields actually present in this packet,
+ // since motion receipts must never be synthesized from cached progress.
+ for(const key of ['mc_percent','mc_remaining_time']){
+  const value=v[key];
+  if(typeof value==='string'&&/^\d{1,10}$/.test(value))v[key]=Number(value);
+ }
+}
 class Printer extends EventEmitter {
  constructor(options){super();this.options=options;this.state={};this.lastStatus=0;this.statusRevision=0;this.fieldRevision={};this.fieldTime={};this.lastPacketAt=Date.now();this.full=false;this.pending=new Map();this.sequence=24000+crypto.randomInt(2000);this.input=Buffer.alloc(0);this.connected=false;this.version=null;}
  async connect(code){
@@ -21,7 +52,7 @@ class Printer extends EventEmitter {
   }catch(e){this.fail(e);}
   try{await ready;return this.snapshot();}catch(e){this.close();throw e;}
  }
- fail(e){if(this.failure)return;this.failure=e;this.connected=false;clearInterval(this.ping);for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(e);}this.pending.clear();if(this.socket&&!this.socket.destroyed)this.socket.destroy();this.emit('failure',e);}
+ fail(e){if(this.failure)return;e=Policy.connectionError(e);this.failure=e;this.connected=false;clearInterval(this.ping);for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(e);}this.pending.clear();if(this.socket&&!this.socket.destroyed)this.socket.destroy();this.emit('failure',e);}
  close(){this.fail(Error('Disconnected'));}
  heartbeat(now=Date.now()){
   if(!this.connected)return;
@@ -29,17 +60,23 @@ class Printer extends EventEmitter {
   try{this.socket.write(Buffer.from([0xc0,0]));}catch(e){this.fail(e);}
  }
  snapshot(){const now=Date.now();return {connected:this.connected,tlsVerified:this.socket?.authorized===true,full:this.full,ageMs:now-this.lastStatus,fieldAgeMs:Object.fromEntries(Object.entries(this.fieldTime).map(([key,time])=>[key,now-time])),state:{...this.state},version:this.version};}
- async fresh({force=false,fields=[]}={}){
+ async fresh({force=false,fields=[],background=false}={}){
   if(!this.connected)throw Error('Printer not connected');
   if(!Array.isArray(fields)||fields.some(k=>!KEYS.includes(k)&&k!=='hms'))throw Error('Invalid printer status fields');
-  if(!force&&!fields.length&&this.full&&Date.now()-this.lastStatus<5000)return this.snapshot();
+  // A1 series 01.09.00.00 documents up to 10 seconds between unchanged
+  // reports in Farm Manager. Allow jitter for idle dashboard polls only.
+  // Strict checks still require fresh fields, with no change to motion timers.
+  const aSeries=this.model==='a1'||this.model==='a1-mini';
+  const idlePoll=background&&aSeries&&Policy.taskIdle(this.state);
+  const age=Date.now()-this.lastStatus;
+  if(!force&&!fields.length&&this.full&&age>=0&&age<(idlePoll?12000:5000))return this.snapshot();
   // UI polling, the wake handler and manual refresh can overlap. Share an
   // identical observation instead of flooding pushall and timing each one out.
   this.refreshes??=new Map();const key=[...new Set(fields)].sort().join(',');
   if(this.refreshes.has(key))return this.refreshes.get(key);
   const before=this.statusRevision;
   const pending=Promise.resolve().then(async()=>{
-   const observed=this.waitFor(()=>this.full&&this.statusRevision>before&&fields.every(k=>this.fieldRevision[k]>before),8000);observed.catch(()=>{});
+   const observed=this.waitFor(()=>this.full&&this.statusRevision>before&&fields.every(k=>this.fieldRevision[k]>before),aSeries?12500:8000);observed.catch(()=>{});
    try{this.publish('pushing','pushall',{version:1,push_target:1});return await observed;}
    catch(e){
     // Missing optional fields is not a broken TCP session. The caller still
@@ -73,7 +110,7 @@ class Printer extends EventEmitter {
   try{await Promise.all([this.publish('print','print_speed',{param:'2'},true),observed]);this.idle();if(this.state.spd_mag!==100)throw Error('打印机倍率已再次变化，请重新检查');return this.snapshot();}finally{cleanup();}
  }
  async acknowledgeStorageError(){
-  this.idle({operation:'motion'});if(!Policy.storageFault(this.state)||this.state.sdcard!==true)throw Error('当前不是可确认的存储卡错误');
+  this.idle({operation:'motion'});if(!Policy.storageFault(this.state)||this.state.sdcard!==true||Policy.storageWarning(this.state))throw Error('当前不是可确认的存储卡错误');
   // Bambu Studio DeviceManager.cpp uses these two commands. Their delivery is
   // not proof of recovery: only a new raw push_status with print_error=0 is.
   let cleanup;const observed=new Promise((resolve,reject)=>{
@@ -96,7 +133,19 @@ class Printer extends EventEmitter {
   if(topic!=='device/'+this.options.servername+'/report')return;const j=JSON.parse(b.subarray(p).toString());
   if(j.info?.command==='get_version')this.version=(Array.isArray(j.info.module)?j.info.module:[]).filter(m=>m&&typeof m==='object').map(m=>({name:m.name,sw_ver:m.sw_ver,hw_ver:m.hw_ver,project_name:m.project_name}));
   if(j.print?.command==='push_status'){
-   const v=j.print,now=Date.now(),revision=++this.statusRevision;for(const k of KEYS)if(Object.hasOwn(v,k)){this.state[k]=v[k];this.fieldRevision[k]=revision;this.fieldTime[k]=now;}if(Array.isArray(v.hms)){this.state.hms=v.hms.map(x=>({attr:x.attr,code:x.code}));this.fieldRevision.hms=revision;this.fieldTime.hms=now;}if(v.msg===0)this.full=true;this.lastStatus=now;
+   const v=j.print,now=Date.now(),revision=++this.statusRevision;
+   const mark=k=>{this.fieldRevision[k]=revision;this.fieldTime[k]=now;};
+   normalizeProgress(v);
+   for(const k of KEYS)if(k!=='sdcard'&&Object.hasOwn(v,k)){this.state[k]=v[k];mark(k);}
+   if(updateStorage(this.state,v))mark('sdcard');
+   else if(v.msg===0){delete this.fieldRevision.sdcard;delete this.fieldTime.sdcard;}
+   if(Object.hasOwn(v,'hms')){
+    // Malformed diagnostics block motion but must not tear down the MQTT link.
+    const hms=Array.isArray(v.hms)?v.hms:[null];
+    this.state.hms=hms.map(x=>({attr:x?.attr,code:x?.code}));mark('hms');
+   }
+   if(v.msg===0)this.full=true;
+   this.lastStatus=now;
   }
   for(const section of ['print','info']){const v=j[section],pending=this.pending.get(String(v?.sequence_id));if(pending&&v.command===pending.command){this.pending.delete(String(v.sequence_id));clearTimeout(pending.timer);if(String(v.result).toLowerCase()==='success')pending.resolve(v);else pending.reject(Error('Printer command rejected: '+String(v.reason||v.result||'no success result')));}}
   this.emit('message',j);this.emit('update',this.snapshot());

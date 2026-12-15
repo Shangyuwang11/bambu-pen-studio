@@ -23,8 +23,22 @@ async function rig(){const p=new Fake(),uploads=[],ftpGate={};async function hol
    console.log('PASS '+action+': stop during delayed readiness sends no motion/upload and retains calibration');
   }finally{await settled(b);await b.close();}
  }
- for(const action of ['prepare','wizard/refine']){
+ {
+  const {b,p}=await rig();
+  try{
+   const before=b.snapshot(),n=p.commands.length;
+   await assert.rejects(b.action('wizard/home',{bare:false}),/取下/);
+   assert.deepEqual(b.snapshot().motionReference.savedPosition,before.position);
+   p.fresh=async opts=>{assert(opts.force&&opts.fields.includes('gcode_state'));p.state.gcode_state='RUNNING';};
+   await assert.rejects(b.action('wizard/home',{bare:true}),/busy/);
+   assert.equal(p.commands.length,n);assert.equal(b.snapshot().wizard.id,before.wizard.id);
+   assert.equal(b.snapshot().motionReference.ready,false);
+   console.log('PASS fresh printer state before homing detects a touchscreen print and retains calibration');
+  }finally{await b.close();}
+ }
+ for(const action of ['prepare','wizard/refine','wizard/home']){
   const {b,p,state,profile}=await rig();try{const before=b.snapshot(),gate=p.deferFresh(),payload=action==='prepare'?{state,profile,position:before.position}:{id:before.wizard.id,profile,unchanged:true},n=p.commands.length;
+   if(action==='wizard/home')payload.bare=true;
    const waiting=b.action(action,payload).catch(e=>e.message);await gate.entered.promise;assert(b.snapshot().busy);await assert.rejects(b.action(action,payload),/尚未完成/);await b.action('stop',{});gate.done.resolve();await waiting;const after=await settled(b);assert.equal(p.commands.length,n);assert.deepEqual(after.position,before.position);assert.equal(after.wizard.profile.downZ,before.wizard.profile.downZ);assert.notEqual(after.run.status,'stop_requested');
    await b.action('prepare',{state,profile,position:after.position});assert(b.snapshot().prepared);console.log('PASS '+action+': double click rejected, stop cancels delayed action, calibration retained, next task prepares');
   }finally{await settled(b);await b.close();}

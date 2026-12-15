@@ -2,6 +2,7 @@
 (function(root){'use strict';
  const REPO='Shangyuwang11/bambu-pen-studio',MAX_BYTES=16384;
  const rules=[
+ ['printer_identity','settings',/打印机证书与序列号不匹配|ERR_TLS_CERT_ALTNAME_INVALID|Hostname\/IP does not match cert/i,'核对打印机身份','Check printer identity','在同一台打印机上查看当前 IP 和设备序列号。编辑连接资料，核对 0 和 O，再连接。','Check the current IP and printer serial on the same printer. Edit the connection, check 0 versus O, then reconnect.','devices'],
  ['model','settings',/机型.*不一致|机型.*不匹配|仅核对了|尚未适配|请选择.*A1|未返回完整机型/i,'检查打印机型号','Check the printer model','在打印机页选择实际机型，使用对应的画布与校准配置。','Select the actual model on the Printer page and use a matching canvas and calibration profile.','devices'],
  ['credentials','settings',/访问码|序列号|IPv4|login rejected|not authorized|authentication/i,'检查连接资料','Check connection details','在打印机页核对 IP、序列号、访问码，并确认打印机已开启所需的局域网访问。','Check IP, serial and access code on the Printer page, and enable the required LAN access.','devices'],
  ['calibration','settings',/请先.*校准|请先.*归零|坐标.*恢复|归零状态|请.*纸.*笔|请.*装.*笔|抬笔.*高度|笔高.*变化|请先选择.*配置|路线.*核对/i,'检查校准配置','Check calibration','打开校准页查看缺少的步骤或选择对应配置；软件不会自动归零或移动。','Open Calibrate to check the missing step or choose the matching profile. No homing or movement is triggered automatically.','calibration'],
@@ -19,6 +20,8 @@
  }
  function redact(value,secrets=[]){
   let s=String(value??'').slice(0,12000);
+  // Older versions can include both identities in pasted TLS errors and stacks.
+  s=s.replace(/(?:Hostname\/IP does not match cert|Host:\s*\S+\.?\s+is not (?:cert's|in the cert)|cert's (?:CN|altnames):)[^\r\n]*/gi,'[certificate identity removed]');
   s=s.replace(/data:[^,\s]{0,120},[A-Za-z0-9+/=._%-]+/gi,'[image data removed]')
    .replace(/(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]+/g,'[token removed]')
    .replace(/\b(?:Bearer|Basic)\s+\S+/gi,'[credential removed]')

@@ -19,7 +19,7 @@
  for(const id of ['editImageConversion','editFrame'])$(id)?.addEventListener('click',()=>{if(dialog.open)dialog.close();},{capture:true});
  window.addEventListener('peneditobject',e=>{const obj=PenStudio.getObjectInfo(e.detail.id);if(!obj)return;returnFocus=document.activeElement;title.textContent=obj.type==='text'?'编辑文字':obj.type==='image'?'编辑图片':'编辑图案';if(!dialog.open)dialog.showModal();const focus=obj.type==='text'?$('textContent'):$('objW');focus.focus({preventScroll:true});});
  const edit=make('button','labelled-action','编辑所选');edit.id='editSelectedObject';edit.type='button';edit.prepend(PenIcons.svg('edit'));$('layers').after(edit);edit.onclick=()=>PenStudio.editElement(PenStudio.getSelected());
- const sync=()=>{edit.disabled=!PenStudio.getObjectInfo(PenStudio.getSelected());};window.addEventListener('penstudiochange',sync);$('layers').addEventListener('click',sync);$('canvas').addEventListener('pointerup',sync);sync();
+ const sync=()=>{edit.disabled=!PenStudio.getObjectInfo(PenStudio.getSelected());};window.addEventListener('penstudiochange',sync);window.addEventListener('penselectionchange',sync);sync();
  // Navigation separates artwork tools from physical-machine setup.
  const rail=document.querySelector('.rail-pages');for(const[name,ids]of [['创作',['stepDesign','stepAlignment']],['设备',['stepPrinter','stepCalibration']]]){const group=make('div','rail-tool-group');group.append(make('span','rail-group-label',name));for(const id of ids)group.append($(id));rail.append(group);}
  const add=$('addText').closest('section');add.querySelector('h2').textContent='绘图工具';

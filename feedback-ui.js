@@ -42,7 +42,7 @@
   const mine=++revision;draft=null;result=null;$('feedbackConsent').checked=false;render();
   const input={category:latest?.classification.kind||'unknown',code:latest?.classification.code||'user-report',message:latest?.message||'',stack:latest?.stack||'',steps:$('feedbackSteps').value,diagnostics:$('feedbackDiagnostics').checked,model:snapshot?.device?.model||PenStudio.getSettings().machine.model,printerState:snapshot?.printer?.state?.gcode_state,locale:en()?'en':'zh-CN'};
   try{
-   const next=window.PenDesktopAPI?.prepareFeedback?await PenDesktopAPI.prepareFeedback(P.normalize(input)):{id:crypto.randomUUID(),report:P.normalize({...input,version:window.PenDesktopAPI?.version||'0.22.0',platform:'browser'}),enabled:false};
+   const next=window.PenDesktopAPI?.prepareFeedback?await PenDesktopAPI.prepareFeedback(P.normalize(input)):{id:crypto.randomUUID(),report:P.normalize({...input,version:window.PenDesktopAPI?.version||'0.22.3',platform:'browser'}),enabled:false};
    if(mine!==revision||!box.open)return;draft=next;availability={...availability,enabled:next.enabled};draft.markdown=next.markdown||P.markdown(next.report);$('feedbackPreview').textContent=draft.markdown;$('feedbackResult').textContent='';
   }catch(e){if(mine===revision)$('feedbackResult').textContent=message(e);}render();
  }

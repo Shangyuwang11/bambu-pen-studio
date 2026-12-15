@@ -1,4 +1,10 @@
 'use strict';
+// Node's original error contains both the entered serial and the certificate CN.
+// Keep the diagnostic code, never pass the certificate or its identity over IPC.
+function connectionError(error){
+ if(error?.code!=='ERR_TLS_CERT_ALTNAME_INVALID')return error;
+ return Object.assign(Error('打印机证书与序列号不匹配。请在同一台打印机上核对当前 IP 和设备序列号，注意区分 0 和 O。'),{code:error.code});
+}
 // This exact storage diagnostic does not describe the motion system. It may
 // only be separated from motion faults when the full HMS list is explicitly
 // clear. Every other fault keeps the normal movement block.
@@ -14,13 +20,24 @@ function motionFaulted(state){return state?.print_error!==0&&!storageFault(state
 // it never establishes XYZ coordinates or a cancelled job's return position.
 function clearedFailedTask(state){return state?.gcode_state==='FAILED'&&state.print_error===0&&Array.isArray(state.hms)&&blockingHms(state).length===0&&state.gcode_file===''&&state.subtask_name===''&&state.stg_cur===255;}
 function taskIdle(state){return ['IDLE','FINISH'].includes(state?.gcode_state)||clearedFailedTask(state);}
-function fileBlockedReason(state){return state?.print_error!==0||blockingHms(state).length?storageFault(state)?'storage_fault':'printer_fault':state?.sdcard!==true?'missing_sdcard':null;}
+function storageWarning(state){
+ if(state?.sdcardState==='readonly')return '存储卡只读，无法上传文件。可改用边画边调整。';
+ if(state?.sdcardState==='abnormal')return '打印机报告存储卡异常，请检查卡后刷新状态。可改用边画边调整。';
+ return '';
+}
+function fileBlockedReason(state){
+ if(motionFaulted(state))return 'printer_fault';
+ if(storageWarning(state))return 'sdcard_'+state.sdcardState;
+ if(storageFault(state))return 'storage_fault';
+ return state?.sdcard===true?null:'missing_sdcard';
+}
 function assertOperation(state,operation='motion'){
  if(!['motion','file'].includes(operation))throw Error('Printer operation is invalid');
  if(operation==='motion'){if(motionFaulted(state))throw Error('Printer reports a fault');return;}
  const reason=fileBlockedReason(state);
+ if(storageWarning(state)&&reason!=='printer_fault')throw Error(storageWarning(state));
  if(reason==='storage_fault')throw Error('存储卡异常影响整图上传，请使用边画边调整或先处理存储卡');
  if(reason==='printer_fault')throw Error('Printer reports a fault');
  if(reason==='missing_sdcard')throw Error('独立绘画需要打印机中有可用的存储卡');
 }
-module.exports={blockingHms,STORAGE_FAULT,storageFault,motionFaulted,clearedFailedTask,taskIdle,fileBlockedReason,assertOperation};
+module.exports={connectionError,blockingHms,STORAGE_FAULT,storageFault,storageWarning,motionFaulted,clearedFailedTask,taskIdle,fileBlockedReason,assertOperation};

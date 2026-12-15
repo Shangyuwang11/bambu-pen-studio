@@ -18,6 +18,8 @@ function scene(model){
  return{s,p,start:{...m.park},m};
 }
 async function check(name,fn){await fn();console.log('PASS '+name);}
+function verifiedFtp(){return{async connect(){},async login(){},async uploadVerified(filename,data){return{bytes:data.length,readbackVerified:true,sha256:crypto.createHash('sha256').update(data).digest('hex')};},close(){}};}
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function settled(b){for(let n=0;n<500;n++){if(!b.snapshot().busy){assert.notEqual(b.snapshot().run.status,'failed',JSON.stringify(b.snapshot().run));return b.snapshot();}await new Promise(r=>setTimeout(r,5));}throw Error('Mock did not settle');}
 (async()=>{
  await check('Model must be selected explicitly; no automatic identity or default bed',()=>{
@@ -127,6 +129,96 @@ async function settled(b){for(let n=0;n<500;n++){if(!b.snapshot().busy){assert.n
     const commands=printer.commands.length;await b.action('prepare-file',{state:s,profile:snap.wizard.profile,unchanged:true,clearRoute:true});
     assert(b.snapshot().prepared.fileOnly);assert.equal(printer.commands.length,commands);assert(!b.snapshot().motionReference.ready);
    }finally{await b.close();}
+  });
+  await check(model+': completed calibration is bound to both the serial and selected model',async()=>{
+   let printer;
+   const b=createBridge({printerFactory:()=>printer=new Fake(model)});
+   try{
+    await b.connect({...pair,model});
+    const preset=P.capture({device:{serial},position:start,wizard:{phase:'complete',profile:p,contact:{downZ:p.downZ,upZ:p.upZ},calibrationPoint:{...start,z:p.downZ},returnTo:start}},'bound',{penSettings:s.pen});
+    await b.action('position',{position:start,observed:true});
+    await b.action('wizard/activate-preset',{preset,unchanged:true});assert(b.snapshot().motionReference.savedPosition);
+    for(const change of [{model:model==='a1'?'a1-mini':'a1'},{model,serial:'TESTMODEL0002'}]){
+     const next=await b.connect({...pair,...change});
+     assert.equal(next.position,null);assert.equal(next.calibrationReference,null);
+     assert.equal(next.motionReference.savedPosition,null);assert(!next.motionReference.canReusePosition);
+     await assert.rejects(b.action('wizard/reuse-position',{unchanged:true}),/原坐标/);
+     assert.deepEqual(printer.commands,[]);
+    }
+    await b.connect({...pair,model});assert(b.snapshot().motionReference.canReusePosition);
+    await b.action('wizard/reuse-position',{unchanged:true});assert.deepEqual(b.snapshot().position,start);
+    assert.deepEqual(printer.commands,[]);
+   }finally{await b.close();}
+  });
+  await check(model+': early FINISH never supplies XYZ, delayed 100% confirms once and later invalidation is persisted once',async()=>{
+   const printer=new Fake(model);let completions=0,writes=0;
+   const session=createFileSession({ftpFactory:verifiedFtp,onComplete:()=>completions++,save:()=>writes++});
+   session.attach(printer,serial);
+   try{
+    const task=await session.start(job,pair.accessCode);
+    printer.report({gcode_file:task.filename,gcode_state:'RUNNING',mc_percent:47});
+    printer.report({gcode_state:'FINISH'});await tick();
+    assert.equal(session.snapshot().percent,47);assert.equal(session.snapshot().phase,'failed');
+    assert(!session.active());assert.equal(session.completedPosition(),null);assert.equal(completions,0);
+    printer.report({mc_percent:100});await tick();assert.equal(completions,1);
+    assert.deepEqual(session.completedPosition().position,start);
+    printer.report({home_flag:0});const count=writes;
+    for(let n=0;n<50;n++)printer.report({wifi_signal:'-51dBm'});
+    assert.equal(writes,count);assert.equal(session.completedPosition(),null);assert.equal(completions,1);
+   }finally{session.detach();}
+  });
+  await check(model+': a delayed percent after a different job cannot revive the old return position',async()=>{
+   const printer=new Fake(model),session=createFileSession({ftpFactory:verifiedFtp});
+   session.attach(printer,serial);
+   try{
+    const task=await session.start(job,pair.accessCode);
+    printer.report({gcode_file:task.filename,gcode_state:'RUNNING',mc_percent:42});
+    printer.report({gcode_state:'FINISH'});await tick();
+    printer.report({gcode_file:'other.3mf',gcode_state:'RUNNING'});
+    printer.report({gcode_file:task.filename,gcode_state:'FINISH',mc_percent:100});await tick();
+    assert.equal(session.completedPosition(),null);assert.equal(session.snapshot().phase,'failed');
+   }finally{session.detach();}
+  });
+  await check(model+': telemetry wins over late start timeout and an interrupted upload does not block a restart',async()=>{
+   const printer=new Fake(model),interrupted={version:1,model,serial,phase:'uploading',filename:'a1pen_1234567890abcdef12345678.gcode.3mf'};
+   const session=createFileSession({ftpFactory:verifiedFtp,load:()=>interrupted});
+   session.attach(printer,serial);
+   try{
+    assert(!session.active());assert.equal(session.snapshot().phase,'failed');
+    printer.publish=async(section,command)=>{
+     printer.commands.push(command);printer.report({gcode_file:session.snapshot().filename,gcode_state:'RUNNING',mc_percent:5});
+     throw Error('timeout');
+    };
+    const task=await session.start(job,pair.accessCode);
+    assert.equal(task.phase,'running');assert(!task.startAcknowledged);assert.deepEqual(printer.commands,['project_file']);
+    let attempts=0;printer.fresh=async()=>{attempts++;throw Error('timeout');};
+    printer.report({gcode_state:'FINISH',mc_percent:100});await tick();
+    for(let n=0;n<10;n++){printer.report({wifi_signal:'-49dBm'});await tick();}
+    assert.equal(attempts,1);assert(!session.active());assert.equal(session.completedPosition(),null);
+   }finally{session.detach();}
+  });
+  await check(model+': missed execution or end report cannot leave a permanent busy state or supply coordinates',async()=>{
+   for(const skipped of ['RUNNING','FINISH']){
+    let time=100;const printer=new Fake(model),session=createFileSession({ftpFactory:verifiedFtp,now:()=>time});
+    session.attach(printer,serial);
+    try{
+     const task=await session.start(job,pair.accessCode);
+     if(skipped==='FINISH')printer.report({gcode_file:task.filename,gcode_state:'RUNNING',mc_percent:27});
+     time+=61000;
+     printer.report(skipped==='FINISH'?{gcode_file:'',gcode_state:'IDLE'}:{gcode_file:task.filename,gcode_state:'FINISH',mc_percent:100});
+     assert(!session.active());assert.equal(session.snapshot().phase,'failed');assert.equal(session.completedPosition(),null);
+     assert.equal(printer.commands.length,1);
+    }finally{session.detach();}
+   }
+  });
+  await check(model+': a changed card or speed after readback prevents start',async()=>{
+   for(const state of [{sdcardState:'readonly'},{spd_mag:166}]){
+    const printer=new Fake(model),session=createFileSession({ftpFactory:verifiedFtp});
+    printer.fresh=async opts=>{if(opts?.force&&opts.fields.includes('sdcard'))printer.report(state);};
+    session.attach(printer,serial);
+    try{await assert.rejects(session.start(job,pair.accessCode),/只读|倍率/);assert(!session.active());assert.deepEqual(printer.commands,[]);}
+    finally{session.detach();}
+   }
   });
   await check(model+': damaged upload cannot start the file and extreme speed stays within model limits',async()=>{
    const printer=new Fake(model),session=createFileSession({ftpFactory:()=>({async connect(){},async login(){},async uploadVerified(){return{readbackVerified:true,sha256:'0'.repeat(64)};},close(){}})});

@@ -21,7 +21,7 @@ function createConnectionControls({bridge,autoConnect,loadPair=async()=>null,loa
   return next;
  }
  return{
-  pair(value){return exclusive(async()=>{const result=await bridge.connect(await pairingValue(value));preference(true);return result;});},
+  pair(value){return exclusive(async()=>{const result=await bridge.connect(await pairingValue(value));preference(true);autoConnect.paired();return result;});},
   async savedAccessCode(serial){const saved=await loadPair();return saved&&saved.serial===serial?saved.accessCode:'';},
   reconnect(){return exclusive(async()=>{preference(true);autoConnect.resume();if(bridge.snapshot().printer?.connected)try{await bridge.refresh?.({force:true});}catch{}return autoConnect.connect(true);});},
   disconnect(){return exclusive(async()=>{preference(false);return bridge.disconnect();});},

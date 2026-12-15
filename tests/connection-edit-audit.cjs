@@ -20,7 +20,8 @@ class Fake extends EventEmitter{
    assert.equal(calls.length,0,'missing saved model must prompt before connecting to hardware');const incompleteCalls=calls.length;autoConnect.resume();await autoConnect.connect();assert.equal(calls.length,incompleteCalls,'incomplete model must wait for a choice instead of retrying forever');
    await assert.rejects(controls.pair({...original,model:'auto',accessCode:''}),/请选择打印机型号/);
    const connected=await controls.pair({...original,model,accessCode:''});assert.equal(connected.device.model,model);
-   await autoConnect.connect();assert.equal(autoConnect.status().phase,'connected');assert.deepEqual(autoConnect.status().modelOptions,[]);
+   assert.equal(autoConnect.status().phase,'connected');assert.deepEqual(autoConnect.status().modelOptions,[]);
+   await bridge.disconnect();await autoConnect.connect();assert.equal(bridge.snapshot().device.model,model);
    const before=calls.length;await controls.pair({...original,model,accessCode:''});assert.equal(calls.length,before,'unchanged details must keep the live connection');
    const movedIP='192.168.240.11';await controls.pair({...original,ip:movedIP,model,accessCode:''});
    assert.deepEqual(await store.load(),{...original,ip:movedIP,model});assert.equal(calls.at(-1),original.accessCode);

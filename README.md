@@ -38,7 +38,11 @@ See [publishing and storage details / 发布步骤与数据说明](docs/UPDATES.
 
 The app targets Windows 10/11 x64. **A1 mini, A1 and P1S** support LAN connection, calibration, streamed drawing and full-file upload. **A1 / P1S support is experimental and has not been tested on physical hardware.** The current source requires selecting the printer model when adding a device; the saved selection is reused for automatic connections. Model selection, motion bounds, task packaging and simulated workflows are tested. Preview is a simulation, not a position sensor. See [model support and references](docs/MODEL-SUPPORT.txt).
 
-0.22.0 支持 A1 mini、A1、P1S 的局域网连接、校准、分段绘画与整图上传。**A1 / P1S 为实验性适配，已完成代码与模拟流程测试，尚未实机验证。** 画布与校准配置必须匹配实际机型；连接页可一键切换画布。P1S 绘画避开左侧 18 mm，Z 上限 250 mm。预览不是机器位置传感器。
+当前源码支持 A1 mini、A1、P1S 的局域网连接、校准、分段绘画与整图上传。**A1 / P1S 为实验性适配，已完成代码与模拟流程测试，尚未实机验证。** 添加设备时手动选择机型，以后自动重连会沿用这个选择。画布与校准配置必须匹配实际机型，连接页可一键切换画布。P1S 绘画避开左侧 18 mm，Z 上限 250 mm。预览仅模拟路径，无法测量机器的实际位置。
+
+**Certificate mismatch** (`ERR_TLS_CERT_ALTNAME_INVALID`) — Open **Printer → Edit connection**. Check the current IP in the printer's network settings and the printer serial in Device info on that same machine. Watch for 0 and O. Keep certificate verification enabled. Never post your access code or an unredacted error.
+
+**连接时提示证书与序列号不匹配**（`ERR_TLS_CERT_ALTNAME_INVALID`）时，打开 **打印机 → 编辑连接资料**。在同一台打印机的网络设置里查看当前 IP，在设备信息里查看打印机序列号，尤其留意数字 0 和字母 O。保留证书验证，反馈问题时请隐藏访问码和报错中的设备信息。
 
 ## Run from source / 从源码运行
 

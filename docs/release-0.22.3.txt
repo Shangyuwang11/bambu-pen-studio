@@ -1,0 +1,19 @@
+Bambu Pen 0.22.3
+
+中文
+
+- 画布支持跟随鼠标缩放。按住空格拖动或用鼠标中键平移，点击缩放百分比复位。图层可拖动排序，双击直接编辑。单击选中对象会保留重做记录。
+- 整图上传和分段发送并排显示。发送前可直接跳到需要处理的设置，切换模式后会显示对应说明。改进深色主题、中英文小窗口布局和速度设置。
+- 添加打印机时可直接点选 A1 mini、A1 或 P1S。改进证书与序列号不匹配时的提示，保留证书验证。遇到此提示时，请在同一台打印机上核对当前 IP 和设备序列号。
+- 改进空闲时的连接状态、存储卡异常提示和任务结束判断。整图任务缺少完成进度时，不再仅凭结束状态确认机器位置。
+
+Windows 10/11 x64 用户可下载下方 EXE，或在支持更新的版本中打开「设置 → 软件更新」。本次使用模拟打印机验证。A1 和 P1S 仍为实验性支持，尚未实机验证。
+
+English
+
+- Zoom around the pointer and pan with Space + drag or the middle mouse button. Click the zoom percentage to reset the view. Drag layers to reorder them or double-click to edit. Selecting an object preserves redo history.
+- Full upload and streaming now appear side by side. Job controls link to the relevant setup step, and mode guidance follows the current selection. Improved dark mode, compact layouts in both languages and access to speed presets.
+- Choose A1 mini, A1 or P1S directly when adding a printer. Clearer certificate mismatch messages keep verification enabled. Check the IP address and serial number on the same printer if a mismatch appears.
+- Improved idle connection handling, storage warnings and job completion checks. An end status alone no longer confirms the final position of a full upload when completion progress is missing.
+
+For Windows 10/11 x64, download the EXE below or open Settings → Updates in a compatible version. Printer testing for this release used simulations. A1 and P1S support remains experimental and has not been verified on physical hardware.
