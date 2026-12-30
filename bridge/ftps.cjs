@@ -1,10 +1,10 @@
 'use strict';
 // Implicit FTPS, verified printer certificate; no print-start commands.
-const tls=require('node:tls'),crypto=require('node:crypto'),{connectionError}=require('./printer-policy.cjs');
+const tls=require('node:tls'),crypto=require('node:crypto'),{connectionError,checkPrinterIdentity}=require('./printer-policy.cjs');
 class Ftps {
  constructor(options){this.options=options;this.queue=[];this.waiters=[];this.text='';this.multi=null;this.failure=null;}
  async connect(){
-  this.socket=tls.connect({...this.options,port:990,maxVersion:'TLSv1.2',rejectUnauthorized:true});
+  this.socket=tls.connect({...this.options,port:990,maxVersion:'TLSv1.2',rejectUnauthorized:true,checkServerIdentity:checkPrinterIdentity});
   this.socket.setTimeout(20000,()=>this.socket.destroy(Error('FTPS connection timed out')));
   this.socket.on('error',e=>this.fail(e));this.socket.on('close',()=>this.fail(Error('FTPS connection closed')));
   this.socket.on('data',b=>{this.text+=b.toString();if(this.text.length>65536){this.socket.destroy(Error('FTPS reply too large'));return;}let n;while((n=this.text.indexOf('\r\n'))>=0){const l=this.text.slice(0,n);this.text=this.text.slice(n+2);this.line(l);}});
@@ -22,7 +22,7 @@ class Ftps {
   if(epsv.code===229){const m=/\(\|\|\|(\d+)\|\)/.exec(epsv.text);if(!m)throw Error('Invalid EPSV reply');port=+m[1];}
   else{const r=await this.command('PASV',[227]),m=/\((\d+),(\d+),(\d+),(\d+),(\d+),(\d+)\)/.exec(r.text);if(!m)throw Error('Invalid PASV reply');port=+m[5]*256+(+m[6]);}
   if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid FTPS data port');
-  const data=tls.connect({...this.options,port,maxVersion:'TLSv1.2',rejectUnauthorized:true,session:this.socket.getSession()});
+  const data=tls.connect({...this.options,port,maxVersion:'TLSv1.2',rejectUnauthorized:true,checkServerIdentity:checkPrinterIdentity,session:this.socket.getSession()});
   let bytes=0;const chunks=[];
   const ended=new Promise((resolve,reject)=>{data.on('error',reject);data.on('data',b=>{bytes+=b.length;if(bytes>16*1024*1024){data.destroy(Error('FTPS download exceeds 16 MB'));return;}chunks.push(b);});data.on('end',resolve);data.on('close',hadError=>{if(!hadError)resolve();});});
   // Prevent early handshake errors becoming unhandled while awaiting the control reply.

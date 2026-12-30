@@ -1,0 +1,17 @@
+Bambu Pen 0.22.4
+
+中文
+
+- 修复部分 A1 使用 15 位纯数字序列号时的连接误报。连接打印机和上传文件都会精确核对机号，并继续验证证书链。
+- 改进任务结束后的校准。打印机进度停在 100% 时，先用不移动工具头的测试指令确认回执方式。支持分开发送的进度和剩余时间报告。
+- 区分回执测试超时和移动后未确认两种情况。软件不会自动重发移动或归零指令。
+
+Windows 10/11 x64 用户可下载下方 EXE，或打开「设置 → 软件更新」。若移动结果未确认，请先等机器停稳，刷新状态并核对位置。此版本经过本地 TLS 握手和模拟打印机测试，A1 和 P1S 仍为实验性支持，尚未用反馈用户的设备验证。
+
+English
+
+- Fixed false certificate mismatches on some A1 printers with 15-digit numeric serials. Pairing and file uploads check the exact serial and continue to verify the certificate chain.
+- Improved calibration after a completed job. When progress stays at 100%, Bambu Pen first tests the receipt channel without moving the toolhead. Progress and remaining time can arrive in separate status reports.
+- Separate messages now distinguish a failed preflight check from an unconfirmed move. Bambu Pen never automatically resends movement or homing commands.
+
+On Windows 10/11 x64, download the EXE below or open Settings → Software Update. If a move is unconfirmed, wait for the machine to stop, refresh its status and check the position. This release was tested with local TLS handshakes and simulated printers. A1 and P1S support remains experimental. Testing on the affected printers is still pending.

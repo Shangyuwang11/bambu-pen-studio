@@ -22,6 +22,21 @@ function verifiedFtp(){return{async connect(){},async login(){},async uploadVeri
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function settled(b){for(let n=0;n<500;n++){if(!b.snapshot().busy){assert.notEqual(b.snapshot().run.status,'failed',JSON.stringify(b.snapshot().run));return b.snapshot();}await new Promise(r=>setTimeout(r,5));}throw Error('Mock did not settle');}
 (async()=>{
+ await check('A1 home after FINISH verifies the channel without moving before one G28 and one park',async()=>{
+  const printer=new Fake('a1'),b=createBridge({printerFactory:()=>printer});
+  try{
+   await b.connect({...pair,model:'a1'});
+   await Motion.ensureReady(printer,false);
+   printer.report({gcode_state:'FINISH',mc_percent:100,home_flag:0});
+   await b.action('wizard/home',{bare:true});
+   const s=await settled(b),commands=printer.commands.filter(c=>c.command==='gcode_line').map(c=>c.param);
+   assert.equal(s.wizard.phase,'install');assert.deepEqual(s.position,Models.get('a1').park);
+   assert.equal(commands.length,4);
+   assert.match(commands[1],/^M400\nM73 P100 R[1-9]\d*\n$/);
+   assert.match(commands[2],/^G28\n/);assert.match(commands[3],/G1 X128 Y128/);
+   assert.equal(commands.filter(c=>/G28/.test(c)).length,1);
+  }finally{await b.close();}
+ });
  await check('Model must be selected explicitly; no automatic identity or default bed',()=>{
   for(const model of ['a1-mini','a1','p1s']){assert.equal(Models.identity(model).model,model);assert.equal(Models.identity(model).source,'selected');}
   for(const model of [undefined,null,'','auto','x1','AP05'])assert.throws(()=>Models.identity(model),e=>{assert.deepEqual(Models.selectionOptions(e),['a1-mini','a1','p1s']);return /请选择打印机型号/.test(e.message);});

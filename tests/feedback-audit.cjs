@@ -4,6 +4,12 @@ const P=require('../feedback-policy.js'),{createFeedback,validIssue}=require('..
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'pen-feedback-')),input={schema:1,version:'0.22.0',platform:'win32 x64',locale:'zh-CN',category:'software',code:'runtime',model:'a1',message:"TypeError: Cannot read properties of undefined",steps:'Click Import',diagnostics:true,stack:'at draw (C:\\Users\\PrivatePerson\\secret-project\\app.js:10:2)',printerState:'IDLE'};
 let checks=0;async function check(name,fn){await fn();checks++;console.log('PASS '+name);}
 (async()=>{try{
+ await check('A failed no-motion probe and an unconfirmed movement give distinct recovery guidance',()=>{
+  const probe=P.classify('回执测试超时，未发送移动指令。'),move=P.classify('第 1/1 个数据包未收到运动完成标记，当前位置未确认');
+  assert.equal(probe.code,'receipt_probe');assert.equal(move.code,'motion_receipt');
+  assert.match(probe.advice.en,/No move/);assert.match(move.advice.zh,/不要重发/);
+  for(const c of [probe,move])assert.equal(c.action,'refresh');
+ });
  await check('Known setup, network and hardware errors give guidance; runtime and unknown errors remain reportable',()=>{
   for(const [text,kind,action]of [['请选择 A1 mini、A1 或 P1S','settings','devices'],['请先归零建立本次位置','settings','calibration'],['抬笔高度超出机器行程','settings','calibration'],['请输入范围内的速度','settings','design'],['ECONNREFUSED 192.168.1.1','connection','devices'],['当前动作尚未完成，请等待','printer','refresh'],['打印机有故障','printer','refresh']]){const c=P.classify(text);assert.equal(c.kind,kind,text);assert.equal(c.action,action);}
   assert.equal(P.classify(input.message).kind,'software');assert(P.classify('unexpected issue').reportable);assert.equal(P.classify('文件任务读取失败 0500-C010').kind,'unknown');

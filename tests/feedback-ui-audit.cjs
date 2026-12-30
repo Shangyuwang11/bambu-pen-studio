@@ -36,6 +36,16 @@ const {chromium}=require(process.env.A1_PEN_PLAYWRIGHT||'playwright');
   release();await page.waitForFunction(()=>document.querySelector('#feedbackResult').textContent.includes('#42'));assert.equal(calls,1);assert.equal(payload.report.diagnostics,false);assert(!Object.hasOwn(payload.report,'stack'));assert(await page.locator('#feedbackSubmit').isDisabled());assert(await page.locator('#feedbackIssue').isVisible());
   await page.setViewportSize({width:1100,height:700});assert(await page.locator('#feedbackClose').isVisible());assert(await page.locator('#feedbackSubmit').isVisible());assert(await page.evaluate(()=>document.querySelector('#feedbackSubmit').getBoundingClientRect().bottom<innerHeight));
   await page.locator('#feedbackClose').click();assert.deepEqual(errors,[]);
+  await page.evaluate(()=>PenFeedbackUI.capture({message:'第 1/1 个数据包未收到运动完成标记，当前位置未确认；不会自动重发。请检查机器状态后恢复位置；已测笔高保留。'}));
+  assert.equal(await page.locator('#problemTitle').textContent(),'Motion completion unconfirmed');
+  const original=await page.locator('#problemDetails').textContent();
+  assert.match(original,/未收到运动完成标记/);
+  const translated=await page.evaluate(message=>PenI18n.t(message),original);
+  assert.match(translated,/Packet 1\/1\./);assert.doesNotMatch(translated,/[\u3400-\u9fff]/);
+  assert.equal(await page.locator('#problemFix').textContent(),'Refresh status');
+  await page.evaluate(()=>PenFeedbackUI.capture({message:'回执测试超时，未发送移动指令。请刷新打印机状态并检查局域网控制权限。'}));
+  assert.match(await page.locator('#problemAdvice').textContent(),/No move/);
+  console.log('PASS separate bilingual instructions for an empty probe and uncertain movement');
   const forbidden=await page.request.get(b.origin+'/feedback-relay/server.cjs');assert.equal(forbidden.status(),404);
   console.log('PASS feedback UI: setup guidance, export, private-data preview, consent reset, single submission, bilingual themes; no printer commands or GitHub requests');
  }finally{await browser.close();await b.close();}

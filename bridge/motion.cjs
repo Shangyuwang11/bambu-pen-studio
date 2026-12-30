@@ -1,7 +1,7 @@
 'use strict';
 // MQTT acceptance is not a queue-capacity or execution acknowledgement.
 // Keep one bounded G-code packet in flight, with its receipt IN that packet.
-const MAX_BYTES=1800, RECEIPT_RESERVE=32, active=new WeakSet(), verified=new WeakSet();
+const MAX_BYTES=1800, RECEIPT_RESERVE=32, active=new WeakSet();
 const receiptModes=new WeakMap(),remainingMarkers=new WeakMap();
 const randomInt=require('node:crypto').randomInt,Models=require('../printer-models.js');
 // Two immediately adjacent planner drains prove the same boundary. Keep every
@@ -63,8 +63,11 @@ async function packetRun(printer,body,seconds,{homed,timeoutMs,thermal,receiptFi
  const message=j=>{
   const p=j.print;if(!armed||p?.command!=='push_status')return;
   if(Object.hasOwn(p,receiptField)){detail.observedMarker=p[receiptField];detail.reports++;}
-  // Require the field in a new raw report, never just the cached snapshot.
-  if(Object.hasOwn(p,receiptField)&&p[receiptField]===detail.marker&&(receiptField==='mc_remaining_time'||printer.state.mc_remaining_time===0))finish();
+  // A fresh P can precede its R0 delta. Only a marker seen since publish
+  // counts, and a conflicting P revokes it before the R0 arrives.
+  if(detail.observedMarker!==detail.marker)return;
+  if(receiptField==='mc_remaining_time'||printer.state.mc_remaining_time===0&&
+     (Object.hasOwn(p,'mc_percent')||Object.hasOwn(p,'mc_remaining_time')))finish();
  };
  try{
   await printer.fresh();printer.idle({homed,thermal});
@@ -87,10 +90,15 @@ async function packetRun(printer,body,seconds,{homed,timeoutMs,thermal,receiptFi
   detail.bytes=Buffer.byteLength(code);detail.timeoutMs=timeoutMs??timeoutFor(body,seconds);detail.startedAt=Date.now();
   const done=new Promise((resolve,reject)=>{resolveDone=resolve;rejectDone=reject;});done.catch(()=>{});
   printer.on('message',message);printer.on('failure',failure);
-  timer=setTimeout(()=>{const e=Error(`第 ${detail.index}/${detail.total} 个数据包未收到运动完成标记，当前位置未确认；不会自动重发。请检查机器状态后恢复位置；已测笔高保留。`);e.code='MOTION_RECEIPT_TIMEOUT';finish(e);},detail.timeoutMs);
-  // Arm before publishing: fast firmware can report before its command ACK.
+  timer=setTimeout(()=>{
+   const message=body
+    ?`第 ${detail.index}/${detail.total} 个数据包未收到运动完成标记，当前位置未确认；不会自动重发。请检查机器状态后恢复位置；已测笔高保留。`
+    :'回执测试超时，未发送移动指令。请刷新打印机状态并检查局域网控制权限。';
+   const e=Error(message);e.code='MOTION_RECEIPT_TIMEOUT';finish(e);
+  },detail.timeoutMs);
+  // Publish immediately after arming. Firmware can report before its ACK.
   armed=true;
-  const acknowledgement=Promise.resolve().then(()=>printer.publish('print','gcode_line',{param:code},true,detail.timeoutMs)).then(ack=>{detail.ackMs=Date.now()-detail.startedAt;return ack;});
+  const acknowledgement=Promise.resolve(printer.publish('print','gcode_line',{param:code},true,detail.timeoutMs)).then(ack=>{detail.ackMs=Date.now()-detail.startedAt;return ack;});
   poll=setInterval(()=>{Promise.resolve().then(()=>printer.publish('pushing','pushall',{version:1,push_target:1})).catch(failure);},1000);
   const [ack]=await Promise.all([acknowledgement,done]);
   await printer.fresh();printer.idle({homed,thermal:'observed'});
@@ -99,7 +107,7 @@ async function packetRun(printer,body,seconds,{homed,timeoutMs,thermal,receiptFi
   return {acknowledgement:ack.result,completion:'M400/M73',receiptField,marker:detail.marker};
  }finally{cleanup();if(detail.startedAt)detail.elapsedMs=Date.now()-detail.startedAt;}
 }
-async function run(printer,code,seconds,{homed=true,thermal='cold',timeoutMs,startPosition,cancelled=()=>false,onPacket=()=>{},compact=false,receiptField=receiptModes.get(printer)||'mc_percent'}={}){
+async function run(printer,code,seconds,{homed=true,thermal='cold',timeoutMs,startPosition,cancelled=()=>false,onPacket=()=>{},compact=false,receiptField=receiptModes.get(printer)?.field||'mc_percent'}={}){
  if(!['mc_percent','mc_remaining_time'].includes(receiptField))throw Error('未知完成确认方式');
  if(active.has(printer))throw Error('运动确认仍在进行');
  active.add(printer);
@@ -121,20 +129,30 @@ async function run(printer,code,seconds,{homed=true,thermal='cold',timeoutMs,sta
    if(end){position=end;onPacket({index:i+1,total:parts.length,position:{...position},acknowledgement:receipt.acknowledgement,completion:receipt.completion});}
   }
   trace.status=stopped?'stopped':'complete';return {...receipt,packets:parts.length,completedPackets:trace.completedPackets,...(position?{position,stopped}:{})};
- }catch(e){trace.status='failed';trace.errorCode=e.code||'MOTION_UNCONFIRMED';e.motion=trace;throw e;
+ }catch(e){receiptModes.delete(printer);trace.status='failed';trace.errorCode=e.code||'MOTION_UNCONFIRMED';e.motion=trace;throw e;
  }finally{trace.elapsedMs=Date.now()-trace.at;active.delete(printer);printer.emit('motion-diagnostic',trace);}
 }
-async function ensureReady(printer,homed=true,thermal='cold',probeTimeoutMs=8000){
- if(verified.has(printer)&&!(printer.state.gcode_state==='FAILED'&&receiptModes.get(printer)!=='mc_remaining_time'))return;
- // Before the first movement on a connection, check support without moving.
+async function ensureReady(printer,homed=true,thermal='cold',probeTimeoutMs){
+ // A completed file can pin P at 100 even on a previously verified link.
+ // Recheck the channel across task transitions, never between each stroke.
  await printer.fresh();printer.idle({homed,thermal});
- const first=printer.state.gcode_state==='FAILED'?'mc_remaining_time':'mc_percent';
- try{const result=await run(printer,'',0,{homed,thermal,timeoutMs:probeTimeoutMs,receiptField:first});receiptModes.set(printer,first);verified.add(printer);return result;}
+ const previous=receiptModes.get(printer),s=printer.state,state=s.gcode_state;
+ if(previous&&previous.state===state&&previous.task===printer.taskRevision)return;
+ const aSeries=printer.model==='a1'||printer.model==='a1-mini';
+ const finished=state==='FINISH'&&s.mc_percent===100&&Number.isInteger(s.mc_remaining_time)&&s.mc_remaining_time>=0&&s.mc_remaining_time<65535;
+ const first=state==='FAILED'||finished?'mc_remaining_time':'mc_percent';
+ const probe=async field=>{
+  const result=await run(printer,'',0,{homed,thermal,timeoutMs:probeTimeoutMs??(aSeries?12500:8000),receiptField:field});
+  receiptModes.set(printer,{field,state:printer.state.gcode_state,task:printer.taskRevision});
+  return result;
+ };
+ try{return await probe(first);}
  catch(e){
-  // Retry only an empty probe. Never resend a packet containing movement.
-  if(first!=='mc_percent'||e.code!=='MOTION_RECEIPT_TIMEOUT')throw e;
+  // Only an acknowledged empty probe may switch fields. FAILED keeps
+  // the existing R-only rule. Never replay a movement or a missing ACK.
+  if(state==='FAILED'||e.code!=='MOTION_RECEIPT_TIMEOUT'||e.motion?.packets[0]?.ackMs==null)throw e;
   await printer.fresh();printer.idle({homed,thermal});
-  const result=await run(printer,'',0,{homed,thermal,timeoutMs:probeTimeoutMs,receiptField:'mc_remaining_time'});receiptModes.set(printer,'mc_remaining_time');verified.add(printer);return result;
+  return probe(first==='mc_percent'?'mc_remaining_time':'mc_percent');
  }
 }
 module.exports={run,ensureReady,packets,transportPackets,timeoutFor,endpoint,compactFences,MAX_BYTES,RECEIPT_RESERVE};

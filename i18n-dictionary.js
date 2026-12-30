@@ -1,5 +1,7 @@
 /* Offline UI translations. Artwork and profile names are not translated. */
 globalThis.PenTranslations={
+  "回执测试超时，未发送移动指令。请刷新打印机状态并检查局域网控制权限。": "Receipt test timed out. No motion command was sent. Refresh printer status and check LAN control permissions.",
+  "个数据包未收到运动完成标记，当前位置未确认；不会自动重发。请检查机器状态后恢复位置；已测笔高保留。": "Motion completion unconfirmed. Automatic retry is disabled. Check printer status before restoring the position. Saved pen height is unchanged.",
   "查看位置": "Check position",
   "画布机型与打印机不一致": "Canvas and printer models differ",
   "请先处理打印机故障": "Check the printer fault first",

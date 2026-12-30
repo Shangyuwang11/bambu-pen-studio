@@ -1,4 +1,25 @@
 'use strict';
+const tls=require('node:tls');
+const {X509Certificate}=require('node:crypto');
+// The serial is an identifier. Node's DNS normalization can treat a numeric
+// label as an IPv4 number and discard it. TLS still verifies the certificate
+// chain before invoking this check. Never fall back to CN over a SAN.
+function checkPrinterIdentity(serial,cert){
+ if(typeof serial==='string'&&/^[0-9]{15}$/.test(serial)){
+  if(cert.subjectaltname===undefined){
+   if(cert.subject?.CN===serial)return;
+  }else if(cert.raw){
+   // Parse SANs from DER, never split the escaped display string. A DNS
+   // entry must match the complete serial even if other names are listed.
+   try{
+    const x509=new X509Certificate(cert.raw);
+    if(x509.checkHost(serial,{subject:'never',wildcards:false})===serial)return;
+   }catch{/* Reject an unreadable certificate. */}
+  }
+  return connectionError({code:'ERR_TLS_CERT_ALTNAME_INVALID'});
+ }
+ return tls.checkServerIdentity(serial,cert);
+}
 // Node's original error contains both the entered serial and the certificate CN.
 // Keep the diagnostic code, never pass the certificate or its identity over IPC.
 function connectionError(error){
@@ -40,4 +61,4 @@ function assertOperation(state,operation='motion'){
  if(reason==='printer_fault')throw Error('Printer reports a fault');
  if(reason==='missing_sdcard')throw Error('独立绘画需要打印机中有可用的存储卡');
 }
-module.exports={connectionError,blockingHms,STORAGE_FAULT,storageFault,storageWarning,motionFaulted,clearedFailedTask,taskIdle,fileBlockedReason,assertOperation};
+module.exports={checkPrinterIdentity,connectionError,blockingHms,STORAGE_FAULT,storageFault,storageWarning,motionFaulted,clearedFailedTask,taskIdle,fileBlockedReason,assertOperation};

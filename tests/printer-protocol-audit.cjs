@@ -12,6 +12,39 @@ function report(p,fields){
 }
 async function check(name,fn){await fn();console.log('PASS '+name);}
 (async()=>{
+ await check('A1 repeated FINISH after a file task gets a new empty probe, including numeric string reports',async()=>{
+  const motion=require('../bridge/motion.cjs'),p=new Printer(options),sent=[];
+  p.connected=true;p.model='a1';
+  report(p,{...idle,msg:0,home_flag:7,gcode_state:'FINISH',mc_percent:'100',mc_remaining_time:'0'});
+  p.publish=async(section,command,{param})=>{
+   assert.equal(command,'gcode_line');assert.match(param,/^M400\nM73 P100 R\d+\n$/);
+   sent.push(param);report(p,{mc_remaining_time:/R(\d+)/.exec(param)[1]});return {result:'success'};
+  };
+  try{
+   await motion.ensureReady(p);await motion.ensureReady(p);assert.equal(sent.length,1);
+   report(p,{gcode_state:'RUNNING'});await assert.rejects(motion.ensureReady(p),/busy/i);
+   report(p,{gcode_state:'FINISH',mc_remaining_time:'0'});
+   await motion.ensureReady(p);
+   assert.equal(sent.length,2);assert.notEqual(sent[0],sent[1]);
+  }finally{p.close();}
+ });
+ await check('Numeric A1 identity uses the exact 15 characters, including leading zeroes and SAN precedence',()=>{
+  const id='039000000000009',cn={CN:id},verify=Policy.checkPrinterIdentity;
+  assert.equal(verify(id,{subject:cn}),undefined);
+  for(const cert of [
+   {},{subject:{CN:id.slice(1)}},{subject:{CN:id.slice(0,-1)+'8'}},{subject:{CN:id+'.'}},
+   {subject:{CN:[other,id]}},{subject:{CN:'*'}},{subject:{CN:id+'\0other'}},
+   {subject:cn,subjectaltname:'DNS:'+other},{subject:cn,subjectaltname:'URI:'+id},
+   {subject:cn,subjectaltname:'DNS:'+id+'0'},{subject:cn,subjectaltname:'DNS:*'},
+   {subject:cn,subjectaltname:'DNS:'+id,raw:Buffer.from('unreadable')}
+  ]){
+   const error=verify(id,cert);
+   assert.equal(error?.code,'ERR_TLS_CERT_ALTNAME_INVALID');
+   assert(!error.stack.includes(id)&&!error.cert&&!error.host);
+  }
+  assert.equal(verify(serial,{subject:{CN:serial}}),undefined);
+  assert.equal(verify(serial,{subject:{CN:serial},subjectaltname:'DNS:'+other}).code,'ERR_TLS_CERT_ALTNAME_INVALID');
+ });
  await check('A1 certificate mismatch is rejected before authentication and redacted across MQTT, FTPS and feedback',async()=>{
   const original=tls.connect,writes=[],ports=[],pair={...options,serial,ip:options.host,accessCode,model:'a1'};
   const mismatch=()=>tls.checkServerIdentity(serial,{subject:{CN:other}});
@@ -25,6 +58,7 @@ async function check(name,fn){await fn();console.log('PASS '+name);}
   let saved=false;
   tls.connect=opts=>{
    assert.equal(opts.rejectUnauthorized,true);assert.equal(opts.servername,serial);ports.push(opts.port);
+   assert.equal(opts.checkServerIdentity,Policy.checkPrinterIdentity);
    const s=Object.assign(new EventEmitter(),{destroy(){this.destroyed=true;},setTimeout(){},write(x){writes.push(x);}});
    queueMicrotask(()=>s.emit('error',mismatch()));return s;
   };

@@ -42,7 +42,7 @@ class Printer extends EventEmitter {
   const ready=this.waitFor(()=>this.connected&&this.full,20000);
   ready.catch(()=>{});
   try{
-  this.socket=tls.connect({...this.options,port:8883,rejectUnauthorized:true,minVersion:'TLSv1.2'},()=>{
+  this.socket=tls.connect({...this.options,port:8883,rejectUnauthorized:true,checkServerIdentity:Policy.checkPrinterIdentity,minVersion:'TLSv1.2'},()=>{
    if(this.failure||this.socket.destroyed)return;
    const payload=Buffer.concat([utf('a1pen-'+crypto.randomBytes(8).toString('hex')),utf('bblp'),utf(code)]);
    try{this.socket.write(packet(0x10,Buffer.concat([utf('MQTT'),Buffer.from([4,0xC2,0,30]),payload])));}catch(e){this.fail(e);}finally{code='';}
@@ -136,6 +136,8 @@ class Printer extends EventEmitter {
    const v=j.print,now=Date.now(),revision=++this.statusRevision;
    const mark=k=>{this.fieldRevision[k]=revision;this.fieldTime[k]=now;};
    normalizeProgress(v);
+   // Even an identical file can be run twice between calibration requests.
+   if(Object.hasOwn(v,'gcode_state')&&v.gcode_state!==this.state.gcode_state)this.taskRevision=(this.taskRevision||0)+1;
    for(const k of KEYS)if(k!=='sdcard'&&Object.hasOwn(v,k)){this.state[k]=v[k];mark(k);}
    if(updateStorage(this.state,v))mark('sdcard');
    else if(v.msg===0){delete this.fieldRevision.sdcard;delete this.fieldTime.sdcard;}

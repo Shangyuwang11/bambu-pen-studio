@@ -5,7 +5,7 @@
  const chinese=/[\u3400-\u9fff]/,escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');let fragments;
  function text(value){const s=String(value??'');if(language!=='en'||!chinese.test(s))return s;const trim=s.trim();if(Object.hasOwn(dictionary,trim))return s.replace(trim,dictionary[trim]);
   if(!fragments)fragments=new RegExp(Object.keys(dictionary).filter(k=>k.length>1&&chinese.test(k)).sort((a,b)=>b.length-a.length).map(escape).join('|'),'g');
-  return s.replace(fragments,key=>dictionary[key]).replace(/(\d+)\s*分\s*(\d+)\s*秒/g,'$1 min $2 s').replace(/(\d+)\s*秒/g,'$1 s');
+  return s.replace(/第 (\d+\/\d+) (?=个数据包未收到运动完成标记)/g,'Packet $1. ').replace(fragments,key=>dictionary[key]).replace(/(\d+)\s*分\s*(\d+)\s*秒/g,'$1 min $2 s').replace(/(\d+)\s*秒/g,'$1 s');
  }
  const ignore='script,style,textarea,[translate="no"],[data-i18n-skip],#layers .label,#penCards strong,#appLanguage';
  function skip(n){const e=n.nodeType===1?n:n.parentElement;return !e||!!e.closest(ignore)||e.tagName==='OPTION'&&['workspacePen','penLibrary','presetSelect','backingLibrary'].includes(e.closest('select')?.id)&&e.value!=='';}

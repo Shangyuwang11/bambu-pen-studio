@@ -2,6 +2,8 @@
 (function(root){'use strict';
  const REPO='Shangyuwang11/bambu-pen-studio',MAX_BYTES=16384;
  const rules=[
+ ['receipt_probe','connection',/回执测试超时|Receipt test timed out/i,'未收到测试回执','No test receipt','本次测试没有发送移动指令。刷新状态，检查打印机的局域网控制权限。','No move was sent by this test. Refresh status and check LAN control permissions.','refresh'],
+ ['motion_receipt','printer',/未收到运动完成标记|Motion completion unconfirmed/i,'移动结果未确认','Motion completion unconfirmed','请先观察机器是否还在移动，等它停稳后刷新状态。核对实际位置前不要重发。','Wait until the machine stops, then refresh status. Check its actual position before sending another command.','refresh'],
  ['printer_identity','settings',/打印机证书与序列号不匹配|ERR_TLS_CERT_ALTNAME_INVALID|Hostname\/IP does not match cert/i,'核对打印机身份','Check printer identity','在同一台打印机上查看当前 IP 和设备序列号。编辑连接资料，核对 0 和 O，再连接。','Check the current IP and printer serial on the same printer. Edit the connection, check 0 versus O, then reconnect.','devices'],
  ['model','settings',/机型.*不一致|机型.*不匹配|仅核对了|尚未适配|请选择.*A1|未返回完整机型/i,'检查打印机型号','Check the printer model','在打印机页选择实际机型，使用对应的画布与校准配置。','Select the actual model on the Printer page and use a matching canvas and calibration profile.','devices'],
  ['credentials','settings',/访问码|序列号|IPv4|login rejected|not authorized|authentication/i,'检查连接资料','Check connection details','在打印机页核对 IP、序列号、访问码，并确认打印机已开启所需的局域网访问。','Check IP, serial and access code on the Printer page, and enable the required LAN access.','devices'],
