@@ -19,6 +19,7 @@
   function autoSave() {
     clearTimeout(saveTimer); $('saveStatus').textContent = '保存中…';
     if(recoveryHold){$('saveStatus').textContent='恢复失败 · 请手动保存';return;}
+    if(window.PenDesktopAPI?.save)return;
     saveTimer = setTimeout(() => { try { localStorage.setItem(STORE, snapshot()); $('saveStatus').textContent = '已在本机保存'; } catch { $('saveStatus').textContent = '请手动保存作品'; } }, 400);
   }
   function stop(reset = false) { playing = false; cancelAnimationFrame(frameId); frameId = 0; $('play').textContent = '▶ 播放'; if (reset) { elapsed = 0; previewActive = false; $('progress').value = 0; $('penState').textContent = '等待播放'; $('strokeStep').textContent='逐笔预演 · 保留文字笔顺'; } }

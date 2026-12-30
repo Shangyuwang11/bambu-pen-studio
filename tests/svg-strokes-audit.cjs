@@ -9,6 +9,16 @@ const d='M 10 10 C 40 10 40 60 10 60';
  try{
   page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(!r.url().startsWith(bridge.origin))requests.push(r.url());});await page.goto(bridge.origin);await page.waitForFunction(()=>document.documentElement.dataset.uiBoot==='ready');
   const read=text=>page.evaluate(text=>PenImport.svg(text),text);
+  for(const [compact,spaced] of [
+   ['M10 10A20 20 0 0140 25','M10 10A20 20 0 0 1 40 25'],
+   ['M10 10a12 8 30 10-4 6 12 8 30 01.5 9','M10 10a12 8 30 1 0 -4 6 12 8 30 0 1 .5 9'],
+   ['M5 10a5 5 0 011e1 0','M5 10a5 5 0 0 1 1e1 0']
+  ]){
+   const asPath=d=>svg('<path fill="none" stroke="black" d="'+d+'"/>');
+   assert.deepEqual((await read(asPath(compact))).paths,(await read(asPath(spaced))).paths);
+  }
+  await assert.rejects(read(svg('<path stroke="black" d="M0 0A10 10 0 02 10 15"/>')),/SVG/);
+  console.log('PASS compact SVG arc flags, signed and fractional endpoints and repeated relative arcs');
   const base=await read(svg('<path fill="none" stroke="black" d="'+d+'"/>'));assert.equal(base.paths.length,1);assert(base.paths[0].length>2);assert.notDeepEqual(base.paths[0][0],base.paths[0].at(-1));
   console.log('PASS attribute-only stroke imports as one open centerline');
   const inline=await read(svg('<path style="fill:none;stroke:#000;stroke-width:0.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none" d="'+d+'"/>'));assert.deepEqual(inline.paths,base.paths);

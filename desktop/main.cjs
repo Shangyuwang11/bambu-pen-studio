@@ -2,7 +2,7 @@
 const {app,BrowserWindow,ipcMain,dialog,Menu,screen,safeStorage,powerSaveBlocker,powerMonitor,clipboard,shell,nativeTheme}=require('electron');
 const {createUpdater,busyForUpdate,backupData,RELEASES}=require('./updates.cjs');
 const fs=require('node:fs'),path=require('node:path');
-const {createBridge}=require('../bridge/server.cjs'),C=require('../core.js'),M=require('../machine.js');
+const {createBridge}=require('../bridge/server.cjs'),{validateWork,loadWorkspace}=require('./workspace.cjs');
 const {createAutoConnect}=require('./autoconnect.cjs');
 const {createConnectionControls}=require('./connection-controls.cjs');
 const {startConnectionLifecycle}=require('./connection-lifecycle.cjs');
@@ -56,7 +56,6 @@ function showCloseMessage(options){return win&&!win.isDestroyed()?dialog.showMes
 function atomic(file,value){fs.mkdirSync(path.dirname(file),{recursive:true});const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(value));fs.renameSync(tmp,file);}
 function workFile(){return path.join(app.getPath('userData'),'workspace.json');}
 function pairFile(){return path.join(app.getPath('userData'),'printer.enc.json');}
-function validateWork(v){if(!v||Buffer.byteLength(JSON.stringify(v))>32*1024*1024)throw Error('作品备份过大或无效');return {backings:require('../backing.js').library(v.backings),activePreset:typeof v.activePreset==='string'?v.activePreset:'',penLibraryVersion:v.penLibraryVersion===2?2:1,state:C.validateProject(v.state),profile:M.validateProfile(v.profile),library:(Array.isArray(v.library)?v.library:[]).slice(0,100).map(M.validateProfile),presets:(Array.isArray(v.presets)?v.presets:[]).slice(0,40).map(require('../position-presets.js').validate)};}
 function trusted(event){if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||new URL(event.senderFrame.url).origin!==bridge.origin)throw Error('页面来源无效');}
 function savePair(v){return pairStore.save(v);}
 function loadPair(){return pairStore.load();}
@@ -70,7 +69,16 @@ async function start(){
  connectionEvent({event:'app-start',at:Date.now(),version:app.getVersion()});
  const importArg=process.argv.find(x=>x.startsWith('--import-session='));
  if(importArg){const file=path.resolve(importArg.slice(17));if(fs.statSync(file).size>32*1024*1024)throw Error('导入的作品过大');initialData=validateWork(JSON.parse(fs.readFileSync(file,'utf8')));atomic(workFile(),initialData);}
- else if(fs.existsSync(workFile())){try{initialData=validateWork(JSON.parse(fs.readFileSync(workFile(),'utf8')));}catch(e){const backup=workFile()+'.unreadable-'+Date.now()+'.json';fs.copyFileSync(workFile(),backup);dialog.showErrorBox(nt('作品恢复未完成'),'原备份已另存至 '+backup+'。请使用保存的作品文件导入。'+e.message);}}
+ else{
+  const recovered=loadWorkspace(workFile());initialData=recovered.data;
+  if(recovered.backup){
+   const en=uiLanguage==='en',labels=en?{state:'artwork',profile:'current profile',library:'legacy profiles',presets:'calibration presets',backings:'backing plates',workspace:'workspace'}:{state:'作品',profile:'当前配置',library:'历史配置',presets:'校准配置',backings:'定位底板',workspace:'工作区'};
+   const parts=recovered.issues.map(key=>labels[key]).join(en?', ':'、');
+   const message=en?'Some saved data could not be restored.':'部分数据未能恢复';
+   const detail=(en?'Please check '+parts+'. The original file was copied to ':'请检查'+parts+'。原文件已备份到 ')+recovered.backup;
+   if(!preview)dialog.showErrorBox(message,detail);
+  }
+ }
  bridge=createBridge({loadPositionReceipt:()=>{try{return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'position-receipt.json'),'utf8'));}catch{return null;}},savePositionReceipt:v=>atomic(path.join(app.getPath('userData'),'position-receipt.json'),v),...(preview?{printerFactory:()=>{throw Error('独立界面预览不会连接打印机，请绘画结束后打开正式应用');}}:{}),onPositionInvalidated:v=>connectionEvent({event:'position-invalidated',...v}),loadFileJob:()=>{try{return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'file-job.json'),'utf8'));}catch{return null;}},saveFileJob:v=>atomic(path.join(app.getPath('userData'),'file-job.json'),v),onMotionDiagnostic:motionEvent,onCredentials:savePair,caPath:path.join(__dirname,'printer.cer')});
  autoConnect=createAutoConnect({bridge,loadPair,onEvent:connectionEvent});
  connectionControls=createConnectionControls({bridge,autoConnect,loadPair,load:()=>{try{return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'connection-preferences.json'),'utf8'));}catch{return null;}},save:v=>atomic(path.join(app.getPath('userData'),'connection-preferences.json'),v)});

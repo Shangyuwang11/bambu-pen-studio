@@ -41,7 +41,14 @@ async function openEditor(){await page.evaluate(()=>PenNativeShell.go('devices')
  await page.locator('#deviceCancel').click();await openEditor();await page.locator('#deviceCancel').click();await page.waitForTimeout(450);assert.equal(await page.locator('#lanCode').inputValue(),'');
  await page.evaluate(()=>{const s=PenStudio.getState();s.objects=[PenCore.newText('Restart artwork')];PenStudio.replaceProject(s);return PenProfilesUI.saveReference({...PenMachineUI.getProfile(),name:'Restart calibration',downZ:18,upZ:20,confirmed:true});});
  await page.locator('#presetName').fill('Restart calibration');await page.locator('#penDialogConfirm').click();await page.waitForFunction(()=>!document.querySelector('#penProfileDialog').open);await page.evaluate(()=>PenDesktop.flush());
- await app.close();app=null;app=await _electron.launch({executablePath:process.env.A1_PEN_ELECTRON,args:[root],env,timeout:30000});page=await app.firstWindow();page.on('pageerror',e=>errors.push(e.message));await page.waitForFunction(()=>document.documentElement.dataset.uiBoot==='ready');
+ await app.close();app=null;
+ const workspace=path.join(data,'workspace.json'),damaged=JSON.parse(fs.readFileSync(workspace,'utf8'));
+ damaged.presets.unshift({id:'bad'});damaged.backings=[null];const original=JSON.stringify(damaged);fs.writeFileSync(workspace,original);
+ app=await _electron.launch({executablePath:process.env.A1_PEN_ELECTRON,args:[root],env,timeout:30000});page=await app.firstWindow();page.on('pageerror',e=>errors.push(e.message));await page.waitForFunction(()=>document.documentElement.dataset.uiBoot==='ready');
+ const backups=fs.readdirSync(data).filter(name=>name.startsWith('workspace.json.unreadable-'));
+ assert.equal(backups.length,1);assert.equal(fs.readFileSync(path.join(data,backups[0]),'utf8'),original);
+ await page.evaluate(()=>PenDesktop.flush());assert.equal(JSON.parse(fs.readFileSync(workspace,'utf8')).presets.length,1);
+ console.log('PASS Electron restart recovers from damaged entries and backs up the original before autosave');
  assert.equal(await page.evaluate(()=>PenStudio.getState().objects[0].text),'Restart artwork');assert.equal(await page.evaluate(()=>PenProfilesUI.selected().name),'Restart calibration');assert.equal(await page.evaluate(()=>PenMachineUI.getProfile().downZ),18);
  assert.equal((await page.evaluate(()=>PenDesktopAPI.meta())).printer.serial,pair.serial);await openEditor();await page.waitForFunction(()=>document.querySelector('#lanCode').value.length===8);assert.equal(await page.locator('#lanCode').inputValue(),pair.accessCode);assert.equal(await page.locator('#deviceModel').inputValue(),pair.model);
  assert.deepEqual(errors,[]);console.log('PASS actual Electron: encrypted code, edit/reveal/reuse, model edit, identity matching, bilingual hints, async races, artwork/calibration/printer restored after restart; no printer connection');

@@ -1,0 +1,21 @@
+Bambu Pen 0.22.5
+
+中文
+
+- 校准时会等待本次归零对应的 XYZ 状态。回报延迟时只刷新状态，不重复发送归零或移动指令。停止校准后，尚未执行的后续步骤会取消。
+- 完整任务结束后，如果打印机已空闲、但没有传回完整的结束信息，软件会退出等待并提示核对位置，保留已测笔高。停止或调速前会重新确认当前文件，避免误操作其他任务。
+- 切换打印机、起点变化或编辑作品时，旧的发送确认会失效。停止过程中禁用调速。
+- 改善桌面版自动保存和启动恢复。个别校准配置或底板损坏时，保留可读取的内容并备份原文件。保存失败时会明确提示。
+- 修复部分 SVG 圆弧参数连写时无法导入的问题。
+
+Windows 10/11 x64 用户可下载下方 EXE，或打开「设置 → 软件更新」。如提示位置未确认，请先等机器停稳并核对实际位置。此版本经过桌面程序测试和模拟打印机测试，未做实机验证。A1 和 P1S 仍为实验性支持。
+
+English
+
+- Calibration now waits for XYZ status tied to the current homing operation. Delayed reports trigger status checks only. Homing and movement commands are never replayed automatically. Stopping cancels pending calibration steps.
+- If the printer is idle but its final report is incomplete, Bambu Pen stops waiting, keeps the measured pen height and asks you to check the position. Stop and speed controls verify the active file first.
+- Switching printers, changing the starting position or editing artwork clears the previous send confirmation. Speed controls are disabled while stopping.
+- Desktop startup can recover readable data when individual calibration presets or backing plates are damaged. The original file is backed up. Failed saves now show an explicit warning.
+- Fixed SVG import for paths with compact arc flags.
+
+On Windows 10/11 x64, download the EXE below or open Settings → Software Update. If the position is unconfirmed, wait for the printer to stop and check its actual position. This release was tested with the desktop app and simulated printers. Physical printer verification is pending. A1 and P1S support remains experimental.

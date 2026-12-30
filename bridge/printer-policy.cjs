@@ -41,6 +41,10 @@ function motionFaulted(state){return state?.print_error!==0&&!storageFault(state
 // it never establishes XYZ coordinates or a cancelled job's return position.
 function clearedFailedTask(state){return state?.gcode_state==='FAILED'&&state.print_error===0&&Array.isArray(state.hms)&&blockingHms(state).length===0&&state.gcode_file===''&&state.subtask_name===''&&state.stg_cur===255;}
 function taskIdle(state){return ['IDLE','FINISH'].includes(state?.gcode_state)||clearedFailedTask(state);}
+// Bitwise operators coerce strings and negative numbers, including -1, to
+// apparently valid XYZ bits. Only accept a reported unsigned status word.
+function validHomeFlag(flag){return Number.isInteger(flag)&&flag>=0&&flag<=0xffffffff;}
+function axesHomed(flag){return validHomeFlag(flag)&&(flag&7)===7;}
 function storageWarning(state){
  if(state?.sdcardState==='readonly')return '存储卡只读，无法上传文件。可改用边画边调整。';
  if(state?.sdcardState==='abnormal')return '打印机报告存储卡异常，请检查卡后刷新状态。可改用边画边调整。';
@@ -61,4 +65,4 @@ function assertOperation(state,operation='motion'){
  if(reason==='printer_fault')throw Error('Printer reports a fault');
  if(reason==='missing_sdcard')throw Error('独立绘画需要打印机中有可用的存储卡');
 }
-module.exports={checkPrinterIdentity,connectionError,blockingHms,STORAGE_FAULT,storageFault,storageWarning,motionFaulted,clearedFailedTask,taskIdle,fileBlockedReason,assertOperation};
+module.exports={checkPrinterIdentity,connectionError,blockingHms,STORAGE_FAULT,storageFault,storageWarning,motionFaulted,clearedFailedTask,taskIdle,validHomeFlag,axesHomed,fileBlockedReason,assertOperation};

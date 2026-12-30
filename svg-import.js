@@ -45,7 +45,18 @@
       const up=cmd.toUpperCase(), rel=cmd!==up, count=counts[up];
       if (!cmd || count===undefined) throw Error('SVG 路径命令无效');
       if (up==='Z') { if (!group) throw Error('SVG 路径须以 M 开始'); group.push({from:p, to:origin, command:'L'+origin.join(' '), linear:true}); p=origin.slice(); cubic=quad=null;prev='Z';cmd='';continue; }
-      const v=tokens.slice(i,i+count).map(Number);i+=count;
+      let v;
+      if(up==='A'){
+        // Arc flags consume exactly one character. Optimized SVG often
+        // joins both flags and the endpoint, e.g. "0140" means 0, 1, 40.
+        const flag=()=>{
+          const token=tokens[i];
+          if(!token||!/^[01]/.test(token))throw Error('SVG 圆弧半径或标志无效');
+          if(token.length===1)i++;else tokens[i]=token.slice(1);
+          return Number(token[0]);
+        };
+        v=[Number(tokens[i++]),Number(tokens[i++]),Number(tokens[i++]),flag(),flag(),Number(tokens[i++]),Number(tokens[i++])];
+      }else{v=tokens.slice(i,i+count).map(Number);i+=count;}
       if (v.length!==count || v.some(n=>!Number.isFinite(n)||Math.abs(n)>1e9)) throw Error('SVG 路径参数不完整');
       const xy=(x,y)=>[x+(rel?p[0]:0),y+(rel?p[1]:0)];
       let to, command, linear=false, nc=null, nq=null;

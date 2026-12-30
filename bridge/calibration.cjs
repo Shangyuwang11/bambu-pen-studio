@@ -5,7 +5,11 @@ function begin(value,model='a1-mini'){return {model,id:crypto.randomBytes(12).to
 function move(session,id,delta){if(!session||id!==session.id)throw Error('校准会话已失效，请重新开始');if(![-1,-.5,-.1,-.05,.05,.1,.5,1,5,10].includes(delta))throw Error('请选择0.05、0.1、0.5或1mm微调；大距离请使用校准向导');return command(session.position,delta,session.model);}
 function command(current,delta,model){const from=position(current,model),z=Math.round((from.z+delta)*1000)/1000;position({...from,z},model);const speed=Math.abs(delta)<=.5?.5:1;return {code:`G21\nG90\nG1 Z${z.toFixed(3)} F${(speed*60).toFixed(3)}\nM400\n`,seconds:Math.abs(delta)/speed,end:{...from,z}};}
 function finish(session,id,lift,contact){if(!session||id!==session.id)throw Error('校准会话已失效');if(contact!==true)throw Error('请先确认笔尖刚好轻触纸面');if(!Number.isFinite(lift)||lift<.5||lift>10)throw Error('抬笔距离须在0.5–10mm之间');const step=command(session.position,lift,session.model);return {...step,downZ:session.position.z,upZ:step.end.z};}
-async function execute(printer,step){const motion=require('./motion.cjs');await motion.ensureReady(printer);const result=await motion.run(printer,step.code,step.seconds);return {position:step.end,...result};}
+async function execute(printer,step,{cancelled=()=>false}={}){
+ const motion=require('./motion.cjs');await motion.ensureReady(printer);
+ const result=await motion.run(printer,step.code,step.seconds,{cancelled});
+ return result.stopped?result:{position:step.end,...result};
+}
 function jogSteps(current,delta,model){
  if(!Number.isFinite(delta)||Math.abs(delta)<.05-1e-9||Math.abs(delta)>50||Math.abs(delta*20-Math.round(delta*20))>1e-7)throw Error('移动距离须为0.05的倍数，范围0.05–50 mm');
  const start=position(current,model),target=position({...start,z:Math.round((start.z+delta)*1000)/1000},model);

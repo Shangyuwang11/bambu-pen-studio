@@ -55,8 +55,8 @@ function timeoutFor(code,seconds){
  // Distance/feed alone omits acceleration, planner drains and parser overhead.
  return Math.max(30000,seconds*4000+15000,lines.length*100+fences*200+15000);
 }
-async function packetRun(printer,body,seconds,{homed,timeoutMs,thermal,receiptField},detail){
- let timer,poll,resolveDone,rejectDone,armed=false,settled=false;
+async function packetRun(printer,body,seconds,{homed,timeoutMs,thermal,receiptField,cancelled},detail){
+ let timer,poll,resolveDone,rejectDone,completionRevision,armed=false,settled=false;
  const cleanup=()=>{clearTimeout(timer);clearInterval(poll);printer.off('message',message);printer.off('failure',failure);};
  const finish=error=>{if(settled)return;settled=true;cleanup();error?rejectDone(error):resolveDone();};
  const failure=error=>finish(error);
@@ -67,10 +67,16 @@ async function packetRun(printer,body,seconds,{homed,timeoutMs,thermal,receiptFi
   // counts, and a conflicting P revokes it before the R0 arrives.
   if(detail.observedMarker!==detail.marker)return;
   if(receiptField==='mc_remaining_time'||printer.state.mc_remaining_time===0&&
-     (Object.hasOwn(p,'mc_percent')||Object.hasOwn(p,'mc_remaining_time')))finish();
+     (Object.hasOwn(p,'mc_percent')||Object.hasOwn(p,'mc_remaining_time'))){
+   // Record the exact report, even when the command ACK comes later.
+   completionRevision=printer.statusRevision;
+   finish();
+  }
  };
  try{
-  await printer.fresh();printer.idle({homed,thermal});
+  await printer.fresh();
+  if(cancelled())return null;
+  printer.idle({homed,thermal});
   if(printer.state.spd_mag!==100)throw Error('请保持打印机速度倍率100%');
   if(!Number.isInteger(printer.state.mc_percent)||printer.state.mc_percent<0||printer.state.mc_percent>100)throw Error('缺少打印机进度字段，不能确认运动完成');
   detail.receiptField=receiptField;
@@ -104,7 +110,7 @@ async function packetRun(printer,body,seconds,{homed,timeoutMs,thermal,receiptFi
   await printer.fresh();printer.idle({homed,thermal:'observed'});
   if(printer.state.spd_mag!==100)throw Error('速度倍率改变，请重新核对位置');
   detail.completed=true;
-  return {acknowledgement:ack.result,completion:'M400/M73',receiptField,marker:detail.marker};
+  return {acknowledgement:ack.result,completion:'M400/M73',receiptField,marker:detail.marker,completionRevision};
  }finally{cleanup();if(detail.startedAt)detail.elapsedMs=Date.now()-detail.startedAt;}
 }
 async function run(printer,code,seconds,{homed=true,thermal='cold',timeoutMs,startPosition,cancelled=()=>false,onPacket=()=>{},compact=false,receiptField=receiptModes.get(printer)?.field||'mc_percent'}={}){
@@ -122,13 +128,15 @@ async function run(printer,code,seconds,{homed=true,thermal='cold',timeoutMs,sta
   trace.canonicalBytes=Buffer.byteLength(lines.join('\n'));trace.transportBytes=parts.reduce((n,p)=>n+Buffer.byteLength(p),0);
   let receipt,position=startPosition?endpoint('',startPosition,printer.model):null,stopped=false;
   for(let i=0;i<parts.length;i++){
-   if(startPosition&&cancelled()){stopped=true;break;}
+   if(cancelled()){stopped=true;break;}
    const end=position?endpoint(parts[i],position,printer.model):null;
    const detail={index:i+1,total:parts.length,reports:0};trace.packets.push(detail);if(trace.packets.length>16)trace.packets.shift();
-   receipt=await packetRun(printer,parts[i],seconds,{homed,timeoutMs,thermal,receiptField},detail);trace.completedPackets++;
+   receipt=await packetRun(printer,parts[i],seconds,{homed,timeoutMs,thermal,receiptField,cancelled},detail);
+   if(!receipt){stopped=true;break;}
+   trace.completedPackets++;
    if(end){position=end;onPacket({index:i+1,total:parts.length,position:{...position},acknowledgement:receipt.acknowledgement,completion:receipt.completion});}
   }
-  trace.status=stopped?'stopped':'complete';return {...receipt,packets:parts.length,completedPackets:trace.completedPackets,...(position?{position,stopped}:{})};
+  trace.status=stopped?'stopped':'complete';return {...receipt,packets:parts.length,completedPackets:trace.completedPackets,stopped,...(position?{position}:{})};
  }catch(e){receiptModes.delete(printer);trace.status='failed';trace.errorCode=e.code||'MOTION_UNCONFIRMED';e.motion=trace;throw e;
  }finally{trace.elapsedMs=Date.now()-trace.at;active.delete(printer);printer.emit('motion-diagnostic',trace);}
 }

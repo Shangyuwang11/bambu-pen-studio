@@ -17,4 +17,35 @@ check('An explicit newer forget record prevents restoration of an older redirect
 check('A fresh installation creates its fixed profile once and does not import another profile later',()=>{const f=fixture('fresh');const r=chooseProfileDirectory(f);write(f.pack,'printer.enc.json',pair);assert.equal(chooseProfileDirectory(f).migrated,false);assert.equal(fs.existsSync(path.join(r.directory,'printer.enc.json')),false);});
 check('Test profiles never scan or migrate real profile locations',()=>{const testDirectory=path.join(root,'isolated');const r=chooseProfileDirectory({home:'invalid-home',appData:'invalid-appdata',testDirectory});assert.equal(r.directory,testDirectory);assert.equal(r.isolated,true);assert.equal(fs.existsSync(testDirectory),false);});
 check('Unreadable legacy data fails visibly without overwriting the original or creating a blank active profile',()=>{const f=fixture('broken');fs.writeFileSync(path.join(f.legacy,'workspace.json'),'{broken');assert.throws(()=>chooseProfileDirectory(f));assert.equal(fs.existsSync(path.join(f.home,'.a1-pen-studio')),false);assert.equal(fs.readFileSync(path.join(f.legacy,'workspace.json'),'utf8'),'{broken');});
+const {loadWorkspace,validateWork}=require('../desktop/workspace.cjs');
+const C=require('../core.js'),M=require('../machine.js'),P=require('../position-presets.js');
+const state=C.initial(),profile={...M.defaults(state),downZ:20,upZ:22},preset=P.legacy(profile);
+const backing={machine:state.machine,base:state.paper,paths:[[[1,2],[3,4]]],spacing:10,width:.5};
+const full={state,profile,library:[profile],activePreset:preset.id,presets:[preset],penLibraryVersion:2,backings:[backing]};
+function recover(name,value){
+ const file=path.join(root,name+'.json'),raw=typeof value==='string'?value:JSON.stringify(value);
+ fs.writeFileSync(file,raw);
+ const restored=loadWorkspace(file);
+ assert.equal(fs.readFileSync(file,'utf8'),raw);assert.equal(fs.readFileSync(restored.backup,'utf8'),raw);
+ if(restored.data)validateWork(restored.data);
+ return restored;
+}
+check('One malformed entry does not discard artwork, other presets or fixed backing plates',()=>{
+ const broken={...full,state:{...state,backing:{}},presets:[null,preset],library:[null,profile],backings:[backing,null]};
+ const {data,issues}=recover('lists',broken);
+ assert.deepEqual(issues.sort(),['backings','library','presets']);
+ assert.deepEqual(data,validateWork(full));
+ assert.throws(()=>validateWork(broken));assert.throws(()=>validateWork({...full,presets:[null,preset]}));
+});
+check('Missing or damaged profile never becomes a confirmed calibration on recovery',()=>{
+ const {data}=recover('invalid-profile',{...full,profile:null});assert.deepEqual(data.state,C.validateProject(state));
+ assert.equal(data.presets[0].id,preset.id);assert.equal(data.activePreset,'');assert.equal(data.profile.confirmed,false);
+ const {data:other}=recover('damaged-artwork',{...full,state:{objects:['broken']}});
+ assert.equal(other.presets.length,1);assert.equal(other.activePreset,'');assert.equal(other.state.objects.length,0);
+});
+check('Invalid JSON has an exact backup, while an intact project makes no extra files',()=>{
+ assert.equal(recover('malformed','{broken').data,null);
+ const file=path.join(root,'complete.json');fs.writeFileSync(file,JSON.stringify(full));
+ const r=loadWorkspace(file);assert.deepEqual(r.data,validateWork(full));assert.equal(r.backup,undefined);
+});
 fs.writeFileSync(path.resolve(__dirname,'../../profile-directory-results.json'),JSON.stringify({at:new Date().toISOString(),checks,realPrinterUsed:false},null,2));

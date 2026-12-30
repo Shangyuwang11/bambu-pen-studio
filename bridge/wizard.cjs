@@ -1,22 +1,35 @@
 'use strict';
 const crypto=require('node:crypto'),cal=require('./calibration.cjs'),Models=require('../printer-models.js');
 const PARK=Object.freeze({x:100,y:90,z:60});
-const waitDefault=ms=>new Promise(r=>setTimeout(r,ms));
 function create(model='a1-mini'){return{model,id:crypto.randomBytes(12).toString('hex'),phase:'homing',returnTo:{...Models.get(model).park},position:null,contact:null,progress:0,total:0,message:'原喷嘴归零中，请勿装回笔或纸'};}
 async function fresh(printer,homed){await printer.fresh();printer.idle({homed,thermal:'bare'});if(printer.state.spd_mag!==100)throw Error('请保持打印机速度倍率100%');}
 async function home(printer,state,{cancelled=()=>false,update=()=>{}}={}){
  const motion=require('./motion.cjs');await fresh(printer,false);await motion.ensureReady(printer,false,'bare');
- if(cancelled()){state.phase='cancelled';update();return;}
- await motion.run(printer,'G28\nM104 S0\nM140 S0\n',90,{homed:false,thermal:'bare',timeoutMs:180000});await fresh(printer,true);
- if(cancelled()){state.phase='cancelled';state.message='归零已完成，后续安装定位已停止';update();return;}
+ const stop=()=>{state.phase='cancelled';state.message='校准已停止，未移动到安装位置';update();};
+ const homing=await motion.run(printer,'G28\nM104 S0\nM140 S0\n',90,{homed:false,thermal:'bare',timeoutMs:180000,cancelled});
+ if(homing.stopped||cancelled())return stop();
+ state.confirmingHoming=true;state.message='正在确认本次 XYZ 归零状态，请勿装回纸笔';update();
+ let confirmed;
+ try{confirmed=await printer.confirmHoming({cancelled,completionRevision:homing.completionRevision});}
+ finally{state.confirmingHoming=false;}
+ if(!confirmed||cancelled())return stop();
+ await fresh(printer,true);
+ if(cancelled())return stop();
  state.phase='parking';state.message='归零完成，正在抬高并移到安装位置';state.progress=0;state.total=1;update();
- const park=Models.get(state.model).park;await motion.run(printer,`G90\nG1 Z${park.z} F300\nG1 X${park.x} Y${park.y} F1200\n`,30,{thermal:'bare'});
+ const park=Models.get(state.model).park;
+ const parking=await motion.run(printer,`G90\nG1 Z${park.z} F300\nG1 X${park.x} Y${park.y} F1200\n`,30,{thermal:'bare',cancelled});
+ if(parking.stopped)return stop();
  state.position={...park};state.progress=1;state.phase=cancelled()?'cancelled':'install';state.message=cancelled()?'已完成当前安装定位并停止':'请放回纸张和笔，让笔尖保持悬空';update();
 }
-async function moves(printer,state,steps,{wait=waitDefault,cancelled=()=>false,update=()=>{}}={}){
+async function moves(printer,state,steps,{cancelled=()=>false,update=()=>{}}={}){
  state.progress=0;state.total=steps.length;
- for(const step of steps){if(cancelled())break;await cal.execute(printer,step,wait);state.position={...step.end};state.progress++;update();}
- return state.progress===steps.length;
+ for(const step of steps){
+  if(cancelled())return false;
+  const result=await cal.execute(printer,step,{cancelled});
+  if(result.stopped)return false;
+  state.position={...result.position};state.progress++;update();
+ }
+ return !cancelled();
 }
 function requirePhase(state,id,phases){if(!state||state.id!==id||!phases.includes(state.phase))throw Error('校准步骤已变化，请刷新向导后继续');}
 function zSteps(from,target,model){const steps=[];let p=cal.position(from,model);cal.position({...p,z:target},model);target=Math.round(target*1000)/1000;while(Math.abs(target-p.z)>.0001){const delta=Math.sign(target-p.z)*Math.min(50,Math.abs(target-p.z)),step=cal.toHeight(p,p.z+delta,model);steps.push(step);p=step.end;}return steps;}

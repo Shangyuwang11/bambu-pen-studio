@@ -8,6 +8,7 @@ class Fake extends EventEmitter{
  snapshot(){return{connected:this.connected,full:true,ageMs:0,state:{...this.state}};}
  idle(o){return Printer.prototype.idle.call(this,o);}
  deferFresh(){const gate={entered:deferred(),done:deferred()};this.gate=gate;return gate;}
+ async confirmHoming(){return (this.state.home_flag&7)===7;}
  async fresh(){const gate=this.gate;if(gate){this.gate=null;gate.entered.resolve();await gate.done.promise;}return this.snapshot();}
  async publish(section,command,fields){this.commands.push({section,command,...fields});const m=/M73 P(\d+) R(\d+)/.exec(fields?.param||'');if(m)setImmediate(()=>{const patch={mc_percent:+m[1],mc_remaining_time:+m[2]};Object.assign(this.state,patch);this.emit('message',{print:{command:'push_status',...patch}});this.emit('update');});return{result:'success'};}
 }

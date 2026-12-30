@@ -6,7 +6,9 @@ const {Printer}=require('../bridge/mqtt.cjs'),{createBridge}=require('../bridge/
 const serial='TESTMODEL0001',pair={ip:'192.168.240.10',serial,accessCode:'12345678'};
 class Fake extends EventEmitter{
  constructor(model){super();const m=Models.get(model);this.model=model;this.connected=true;this.full=true;this.ageMs=0;this.version=[{name:'esp32',hw_ver:m.hardware,project_name:m.project}];this.commands=[];this.state={gcode_state:'IDLE',gcode_file:'',subtask_name:'',stg_cur:255,print_error:0,hms:[],home_flag:7,spd_mag:100,sdcard:true,nozzle_temper:25,bed_temper:25,nozzle_target_temper:0,bed_target_temper:0,mc_percent:0,mc_remaining_time:0};}
- async connect(){this.connected=true;}async fresh(){return this.snapshot();}close(){this.connected=false;}
+ async connect(){this.connected=true;}
+ async confirmHoming(){return (this.state.home_flag&7)===7;}
+ async fresh(){return this.snapshot();}close(){this.connected=false;}
  snapshot(){return{connected:this.connected,full:this.full,ageMs:this.ageMs,state:{...this.state}};}idle(o){return Printer.prototype.idle.call(this,o);}
  report(p){Object.assign(this.state,p);this.emit('update');}
  async publish(section,command,fields){this.commands.push({section,command,...fields});if(command==='gcode_line'){if(/\bG28\b/.test(fields.param))this.state.home_flag=7;const mark=/M73 P(\d+) R(\d+)/.exec(fields.param);if(mark)setImmediate(()=>{const patch={mc_percent:+mark[1],mc_remaining_time:+mark[2]};Object.assign(this.state,patch);this.emit('message',{print:{command:'push_status',...patch}});this.emit('update');});}return{result:'success'};}
@@ -119,6 +121,10 @@ async function settled(b){for(let n=0;n<500;n++){if(!b.snapshot().busy){assert.n
      await b.action('prepare',{state:s,profile,position:b.snapshot().position});const task=b.snapshot().prepared;
      await b.action('start-file',{id:task.id,sha256:task.sha256,observedStart:true,clearRoute:true});const filename=b.snapshot().fileTask.filename;
      printer.report({gcode_state:'RUNNING',gcode_file:filename,mc_percent:1});
+     await assert.rejects(b.connect({...pair,model,serial:'TESTOTHER0001'}),/任务尚未结束/);
+     await assert.rejects(b.connect({...pair,model:model==='a1'?'p1s':'a1'}),/任务尚未结束/);
+     assert.equal(b.snapshot().fileTask.filename,filename);
+     assert.equal(b.snapshot().device.serial,pair.serial);
      for(const level of [1,2,3,4,2]){await b.action('file/speed',{level});assert.equal(printer.commands.at(-1).command,'print_speed');assert.equal(printer.commands.at(-1).param,String(level));}
      if(outcome==='stop'){await b.action('stop',{});assert.equal(printer.commands.at(-1).command,'stop');printer.report({gcode_state:'FAILED',mc_percent:20});}
      else printer.report({gcode_state:'FINISH',mc_percent:100});
@@ -164,6 +170,74 @@ async function settled(b){for(let n=0;n<500;n++){if(!b.snapshot().busy){assert.n
     await b.action('wizard/reuse-position',{unchanged:true});assert.deepEqual(b.snapshot().position,start);
     assert.deepEqual(printer.commands,[]);
    }finally{await b.close();}
+  });
+  await check(model+': idle, nameless or unrelated jobs never receive cached stop or speed controls',async()=>{
+   for(const patch of [{gcode_state:'IDLE'},{gcode_state:'IDLE',gcode_file:''},{gcode_state:'RUNNING',gcode_file:''},{gcode_state:'FINISH',gcode_file:'other.3mf'}]){
+    let time=100;
+    const printer=new Fake(model),session=createFileSession({ftpFactory:verifiedFtp,now:()=>time});
+    session.attach(printer,serial);
+    try{
+     const task=await session.start(job,pair.accessCode);
+     printer.report({gcode_state:'RUNNING',gcode_file:task.filename,mc_percent:27});printer.report(patch);
+     await session.requestStop().catch(()=>{});await assert.rejects(session.speed(4));
+     time+=61000;printer.report({wifi_signal:'-49dBm'});await tick();
+     assert.equal(printer.commands.length,1);assert.equal(session.completedPosition(),null);
+     assert.equal(session.active(),patch.gcode_state==='RUNNING');
+     if(session.active()){
+      printer.report({gcode_file:task.filename});await tick();assert.equal(printer.commands.length,1);
+      await session.requestStop();assert.equal(printer.commands.at(-1).command,'stop');
+     }
+    }finally{session.detach();}
+   }
+  });
+  await check(model+': late terminal reports after reconnect with no matching file unlock the session without claiming a return',async()=>{
+   for(const state of ['FAILED','FINISH']){
+    let time=100;
+    const printer=new Fake(model),session=createFileSession({ftpFactory:verifiedFtp,now:()=>time});
+    session.attach(printer,serial);
+    try{
+     const task=await session.start(job,pair.accessCode);printer.report({gcode_file:task.filename,gcode_state:'RUNNING'});
+     printer.connected=false;printer.emit('failure');const replacement=new Fake(model);
+     replacement.report({gcode_state:state,gcode_file:'',subtask_name:'',mc_percent:100});
+     time+=61000;session.attach(replacement,serial);assert(!session.active());assert.equal(session.snapshot().phase,'failed');
+     assert.equal(session.completedPosition(),null);assert.equal(replacement.commands.length,0);
+    }finally{session.detach();}
+   }
+  });
+  await check(model+': stop and speed recheck the live target and reject a new execution of the same file',async()=>{
+   for(const action of ['speed','stop']){
+    for(const scenario of ['repeat','new-device','other','idle']){
+     const printer=new Fake(model),session=createFileSession({ftpFactory:verifiedFtp});session.attach(printer,serial);
+     try{
+      const task=await session.start(job,pair.accessCode),running={gcode_file:task.filename,gcode_state:'RUNNING',mc_percent:5};
+      printer.report(running);let replacement;
+      printer.fresh=async opts=>{
+       assert.equal(opts.force,true);assert.deepEqual(opts.fields,['gcode_state','gcode_file']);
+       if(scenario==='other')printer.report({gcode_state:'PAUSE',gcode_file:'other.3mf'});
+       if(scenario==='idle')printer.report({gcode_state:'IDLE'});
+       if(scenario==='repeat'){printer.report({gcode_state:'FAILED'});printer.report(running);}
+       if(scenario==='new-device'){replacement=new Fake(model);replacement.report(running);session.attach(replacement,serial);}
+      };
+      await assert.rejects(action==='stop'?session.requestStop():session.speed(3),/文件任务/);await tick();
+      assert.equal(printer.commands.length,1);assert.equal(replacement?.commands.length||0,0);
+     }finally{session.detach();}
+    }
+   }
+  });
+  await check(model+': a stop ACK from an old run never cancels or authorizes returning from a repeated file',async()=>{
+   const printer=new Fake(model),session=createFileSession({ftpFactory:verifiedFtp});session.attach(printer,serial);
+   try{
+    const task=await session.start(job,pair.accessCode),running={gcode_file:task.filename,gcode_state:'RUNNING',mc_percent:8};
+    printer.report(running);
+    printer.publish=async(section,command)=>{
+     assert.equal(command,'stop');printer.commands.push({command});
+     printer.report({gcode_state:'FAILED'});printer.report(running);return {result:'success'};
+    };
+    await assert.rejects(session.requestStop(),/文件任务/);await tick();
+    assert.equal(printer.commands.length,2);assert.equal(session.snapshot().phase,'running');
+    assert(!session.snapshot().stopAcknowledged);assert(!session.snapshot().stopRequested);
+    printer.report({gcode_state:'FAILED'});assert.equal(session.stoppedReference(),null);
+   }finally{session.detach();}
   });
   await check(model+': early FINISH never supplies XYZ, delayed 100% confirms once and later invalidation is persisted once',async()=>{
    const printer=new Fake(model);let completions=0,writes=0;

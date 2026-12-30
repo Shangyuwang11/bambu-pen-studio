@@ -21,10 +21,21 @@ async function until(check,timeout=9000){const start=Date.now();while(!await che
  const closed=app.waitForEvent('close');await app.evaluate(({BrowserWindow})=>{setTimeout(()=>BrowserWindow.getAllWindows()[0].close(),0);});await closed;app=null;
  assert(fs.existsSync(path.join(data,'workspace.json')),'normal close saves the project');
  console.log('PASS native close can be retried normally and writes the workspace backup');
- await launch();await page.evaluate(()=>{PenDesktop.flush=()=>Promise.reject(Error('TEST_SAVE_FAILED'));});
+ await launch();
+ await app.evaluate(({ipcMain})=>{
+  ipcMain.removeHandler('pen:save');
+  ipcMain.handle('pen:save',()=>{throw Error('TEST_SAVE_FAILED');});
+ });
+ const prior=fs.readFileSync(path.join(data,'workspace.json'));
+ await page.evaluate(()=>window.dispatchEvent(new CustomEvent('penstudiochange')));
+ await page.waitForFunction(()=>document.getElementById('saveStatus').textContent==='请手动保存作品',{},{timeout:6000});
+ await page.waitForTimeout(500);
+ assert.equal(await page.locator('#saveStatus').textContent(),'请手动保存作品');
+ assert.deepEqual(fs.readFileSync(path.join(data,'workspace.json')),prior);
+ console.log('PASS actual Electron: failed desktop autosave reports failure even if browser storage works');
  await app.evaluate(()=>{closeChoice=2;});
  const discarded=app.waitForEvent('close');await app.evaluate(({BrowserWindow})=>{setTimeout(()=>BrowserWindow.getAllWindows()[0].close(),0);});await discarded;app=null;
- assert(fs.existsSync(path.join(data,'workspace.json')));assert.deepEqual(errors,[]);
+ assert.deepEqual(fs.readFileSync(path.join(data,'workspace.json')),prior);assert.deepEqual(errors,[]);
  console.log('PASS actual Electron: explicit quit after a failed save retains existing backup and releases the window');
  }finally{if(app){await app.evaluate(({app})=>{setTimeout(()=>app.exit(0),0);}).catch(()=>{});}}
 })().catch(e=>{console.error(e);process.exitCode=1;});

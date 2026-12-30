@@ -7,7 +7,7 @@ const KEYS=['gcode_state','gcode_file','subtask_name','home_flag','print_error',
 // Bits 8..9 describe the card, independently of the low XYZ bits. Some reports
 // only contain the legacy presence boolean. A delta is not an all-clear.
 function updateStorage(state,v){
- const hasCard=Object.hasOwn(v,'sdcard'),hasFlag=Number.isInteger(v.home_flag);
+ const hasCard=Object.hasOwn(v,'sdcard'),hasFlag=Policy.validHomeFlag(v.home_flag);
  if(!hasCard&&!hasFlag){
   if(v.msg===0){delete state.sdcard;delete state.sdcardState;}
   return false;
@@ -86,7 +86,7 @@ class Printer extends EventEmitter {
   }).finally(()=>{if(this.refreshes.get(key)===pending)this.refreshes.delete(key);});
   this.refreshes.set(key,pending);return pending;
  }
- idle({homed=false,operation='motion',thermal='cold'}={}){const s=this.snapshot();if(!s.connected||!s.full||s.ageMs>10000)throw Error('Printer status is missing or stale');const acknowledgedCancellation=s.state.gcode_state==='FAILED'&&s.state.print_error===0&&Array.isArray(s.state.hms)&&Policy.blockingHms(s.state).length===0&&this.cancelledTaskIsIdle?.()===true;if(!Policy.taskIdle(s.state)&&!acknowledgedCancellation)throw Error('Printer is busy');Policy.assertOperation(s.state,operation);if(s.state.nozzle_target_temper!==0||s.state.bed_target_temper!==0)throw Error('打印机仍设定了加热目标，请先关闭喷嘴和热床加热');if(!['cold','bare','observed'].includes(thermal))throw Error('未知温度检查模式');if(!Number.isFinite(s.state.nozzle_temper)||!Number.isFinite(s.state.bed_temper))throw Error('尚未收到有效的喷嘴与热床温度');if(thermal==='cold'&&(s.state.nozzle_temper>50||s.state.bed_temper>45))throw Error('加热已关闭；喷嘴 '+Math.round(s.state.nozzle_temper)+'°C、热床 '+Math.round(s.state.bed_temper)+'°C。装夹与绘画前请等喷嘴降至 50°C、热床降至 45°C 以下；已有校准参数保留');if(homed&&(!Number.isInteger(s.state.home_flag)||(s.state.home_flag&7)!==7)&&this.retainedPositionConfirmed?.()!==true)throw Error('XYZ homing is not confirmed');return s;}
+ idle({homed=false,operation='motion',thermal='cold'}={}){const s=this.snapshot();if(!s.connected||!s.full||s.ageMs>10000)throw Error('Printer status is missing or stale');const acknowledgedCancellation=s.state.gcode_state==='FAILED'&&s.state.print_error===0&&Array.isArray(s.state.hms)&&Policy.blockingHms(s.state).length===0&&this.cancelledTaskIsIdle?.()===true;if(!Policy.taskIdle(s.state)&&!acknowledgedCancellation)throw Error('Printer is busy');Policy.assertOperation(s.state,operation);if(s.state.nozzle_target_temper!==0||s.state.bed_target_temper!==0)throw Error('打印机仍设定了加热目标，请先关闭喷嘴和热床加热');if(!['cold','bare','observed'].includes(thermal))throw Error('未知温度检查模式');if(!Number.isFinite(s.state.nozzle_temper)||!Number.isFinite(s.state.bed_temper))throw Error('尚未收到有效的喷嘴与热床温度');if(thermal==='cold'&&(s.state.nozzle_temper>50||s.state.bed_temper>45))throw Error('加热已关闭；喷嘴 '+Math.round(s.state.nozzle_temper)+'°C、热床 '+Math.round(s.state.bed_temper)+'°C。装夹与绘画前请等喷嘴降至 50°C、热床降至 45°C 以下；已有校准参数保留');if(homed&&!Policy.axesHomed(s.state.home_flag)&&this.retainedPositionConfirmed?.()!==true)throw Error('XYZ homing is not confirmed');return s;}
  waitFor(predicate,ms){if(this.failure)return Promise.reject(this.failure);return new Promise((resolve,reject)=>{let timer;const clean=()=>{clearTimeout(timer);this.off('update',check);this.off('failure',bad);};const check=()=>{if(predicate()){clean();resolve(this.snapshot());}};const bad=e=>{clean();reject(e);};timer=setTimeout(()=>bad(Error('Printer observation timed out')),ms);this.on('update',check);this.on('failure',bad);check();});}
  publish(section,command,fields={},ack=false,ackTimeoutMs=12000){
   if(!this.connected)throw Error('Printer not connected');
@@ -97,6 +97,41 @@ class Printer extends EventEmitter {
   const sequence_id=String(++this.sequence),body={[section]:{...fields,command,sequence_id}};
   let result=Promise.resolve({sequence_id,sent:true});if(ack)result=new Promise((resolve,reject)=>{const timer=setTimeout(()=>{this.pending.delete(sequence_id);reject(Error('Command acknowledgement timed out; delivery is uncertain, do not retry automatically'));},ackTimeoutMs);this.pending.set(sequence_id,{command,resolve,reject,timer});});
   try{this.socket.write(packet(0x30,Buffer.concat([utf('device/'+this.options.servername+'/request'),Buffer.from(JSON.stringify(body))])));}catch(e){const pending=this.pending.get(sequence_id);if(pending){this.pending.delete(sequence_id);clearTimeout(pending.timer);pending.reject(e);result.catch(()=>{});return result;}throw e;}return result;
+ }
+ // M400/M73 acknowledges execution, not the three axis bits. A shared
+ // dashboard refresh can predate G28. Require an axis report from the exact
+ // completion packet or later, including packets received before the ACK.
+ async confirmHoming({cancelled=()=>false,completionRevision,timeoutMs=this.model==='a1'||this.model==='a1-mini'?12500:8000}={}){
+  const earliest=Number.isSafeInteger(completionRevision)&&completionRevision>0?completionRevision:this.statusRevision+1;
+  return new Promise((resolve,reject)=>{
+   let done=false,timer,poll;
+   const finish=(error,confirmed=false)=>{
+    if(done)return;
+    done=true;clearTimeout(timer);clearInterval(poll);
+    this.off('update',check);this.off('failure',finish);
+    if(error)reject(error);else resolve(confirmed);
+   };
+   const check=()=>{
+    if(done)return;
+    if(cancelled())return finish();
+    try{
+     this.idle({thermal:'bare'});
+     if(this.state.spd_mag!==100)throw Error('速度倍率改变，请重新核对位置');
+     const flag=this.state.home_flag;
+     if(this.fieldRevision.home_flag>=earliest&&Policy.axesHomed(flag))finish(null,true);
+    }catch(e){finish(e);}
+   };
+   const request=()=>{
+    if(done)return;
+    if(cancelled())return finish();
+    try{Promise.resolve(this.publish('pushing','pushall',{version:1,push_target:1})).catch(finish);}
+    catch(e){finish(e);}
+   };
+   this.on('update',check);this.on('failure',finish);
+   timer=setTimeout(()=>finish(cancelled()?null:Error('未收到本次 XYZ 归零确认，未移动到安装位置。请查看打印机状态，暂勿装回纸笔。')),timeoutMs);
+   poll=setInterval(request,1000);
+   check();request();
+  });
  }
  async probe(){this.idle();const motion=require('./motion.cjs');return await motion.ensureReady(this,false)||motion.run(this,'',0,{homed:false});}
  async restoreNormalSpeed(){

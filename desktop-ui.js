@@ -1,7 +1,27 @@
 (function(){'use strict';if(!window.PenDesktopAPI)return;let timer;
  const $=id=>document.getElementById(id),note=document.createElement('p');note.className='desktop-note';note.id='desktopStorageNote';$('connectionSummary').after(note);
- async function flush(){clearTimeout(timer);try{const data={backings:PenBacking.library(JSON.parse(localStorage.getItem(PenBacking.STORE)||'[]')),state:PenStudio.getState(),profile:window.PenProfilesUI?.persistentProfile()||PenMachineUI.getProfile(),activePreset:localStorage.getItem('bambu-active-pen')||'',penLibraryVersion:2,library:JSON.parse(localStorage.getItem('a1-pen-library-v1')||'[]'),presets:JSON.parse(localStorage.getItem('a1-pen-position-presets-v1')||'[]')};await PenDesktopAPI.save(data);try{localStorage.setItem('a1-pen-studio-v1',JSON.stringify(data.state));}catch{}if(!PenMachineUI.isRecoveryPending())try{localStorage.setItem('a1-pen-machine-profile-v1',JSON.stringify(data.profile));}catch{}note.textContent='作品已自动备份 · 校准配置需点保存';}catch(e){note.textContent='自动备份未完成：'+e.message+'。请手动保存作品。';throw e;}}
- const save=()=>{clearTimeout(timer);timer=setTimeout(()=>flush().catch(()=>{}),600);};window.addEventListener('penstudiochange',save);window.addEventListener('penmachinechange',save);window.addEventListener('penpresetchange',save);window.PenDesktop={flush};
+ let saveVersion=0;
+ async function flush(){
+  clearTimeout(timer);const version=++saveVersion;
+  try{
+   const data={
+    backings:PenBacking.library(JSON.parse(localStorage.getItem(PenBacking.STORE)||'[]')),
+    state:PenStudio.getState(),profile:window.PenProfilesUI?.persistentProfile()||PenMachineUI.getProfile(),
+    activePreset:localStorage.getItem('bambu-active-pen')||'',penLibraryVersion:2,
+    library:JSON.parse(localStorage.getItem('a1-pen-library-v1')||'[]'),
+    presets:JSON.parse(localStorage.getItem('a1-pen-position-presets-v1')||'[]')
+   };
+   await PenDesktopAPI.save(data);
+   if(version!==saveVersion)return;
+   try{localStorage.setItem('a1-pen-studio-v1',JSON.stringify(data.state));}catch{}
+   if(!PenMachineUI.isRecoveryPending())try{localStorage.setItem('a1-pen-machine-profile-v1',JSON.stringify(data.profile));}catch{}
+   $('saveStatus').textContent='已在本机保存';note.textContent='作品已自动备份 · 校准配置需点保存';
+  }catch(e){
+   if(version===saveVersion){$('saveStatus').textContent='请手动保存作品';note.textContent='自动备份未完成：'+e.message+'。请手动保存作品。';}
+   throw e;
+  }
+ }
+ const save=()=>{clearTimeout(timer);saveVersion++;$('saveStatus').textContent='保存中…';timer=setTimeout(()=>flush().catch(()=>{}),600);};window.addEventListener('penstudiochange',save);window.addEventListener('penmachinechange',save);window.addEventListener('penpresetchange',save);window.PenDesktop={flush};
  const autoNote=document.createElement('p');autoNote.id='desktopAutoConnectNote';autoNote.className='desktop-note';autoNote.setAttribute('role','status');$('connectionSummary').before(autoNote);
  const forget=document.createElement('button');forget.textContent='清除记住的访问码';forget.id='forgetPrinter';forget.onclick=async()=>{try{await PenDesktopAPI.forget();note.textContent='已清除保存的访问码，下次打开需要重新填写。';}catch(e){note.textContent=e.message;}};$('lanConnect').parentElement.append(forget);
  const pairNote=document.createElement('p');pairNote.id='pairedPrinterNote';pairNote.className='hint';$('lanStatus').before(pairNote);let printerConnected=false;
